@@ -136,11 +136,25 @@ if kanit_dosyasi is not None and gorev_metni:
                     ACIKLAMA: [Kullanıcıya Türkçe olarak 1-2 cümleyle neden onayladığını veya neden reddettiğini samimi bir dille söyle]
                     """
                     
-                    modeller = ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.8-pro"]
+                    # Hesabına açık olan aktif Flash modellerini otomatik listeler
+                    aktif_modeller = []
+                    try:
+                        for m in client.models.list():
+                            ad = m.name.replace("models/", "")
+                            if "gemini" in ad and "flash" in ad and "tts" not in ad and "image" not in ad:
+                                aktif_modeller.append(ad)
+                    except Exception:
+                        pass
+                    
+                    # Yedek olarak standart güncel modelleri de ekle
+                    for yedek in ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-flash-lite"]:
+                        if yedek not in aktif_modeller:
+                            aktif_modeller.append(yedek)
+                    
                     response = None
                     son_hata = None
                     
-                    for model_adi in modeller:
+                    for model_adi in aktif_modeller:
                         for deneme in range(2):
                             try:
                                 response = client.models.generate_content(
