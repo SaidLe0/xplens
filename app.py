@@ -4,14 +4,14 @@ from google import genai
 import json
 import os
 import hashlib
+import time
 
 # --- AYARLAR: GÜVENLİ API KEY OKUMA ---
-# Bulut sunucusundaki gizli kasadan (Secrets) anahtarı otomatik çeker
 try:
     SABIT_API_KEY = st.secrets["GEMINI_API_KEY"]
 except Exception:
     SABIT_API_KEY = ""
-    
+
 # --- 1. VERİTABANI (JSON) VE ŞİFRELEME İŞLEMLERİ ---
 DB_DOSYASI = "kullanicilar.json"
 
@@ -87,7 +87,7 @@ with st.sidebar:
     st.caption(f"📧 {aktif_email}")
     st.divider()
     
-    if SABIT_API_KEY == "BURAYA_API_KEY_YAPISTIR" or not SABIT_API_KEY:
+    if not SABIT_API_KEY:
         api_key = st.text_input("🔑 Gemini API Key", type="password", help="aistudio.google.com adresinden alabilirsin.")
     else:
         api_key = SABIT_API_KEY
@@ -116,8 +116,8 @@ else:
 
 if kanit_dosyasi is not None and gorev_metni:
     if st.button("🚀 Yapay Zekaya Doğrulat"):
-        if not api_key or api_key == "BURAYA_API_KEY_YAPISTIR":
-            st.error("Lütfen sol menüden Gemini API Key gir veya kodun 10. satırındaki SABIT_API_KEY kısmına yapıştır!")
+        if not api_key:
+            st.error("API Key bulunamadı! Streamlit ayarlarından Secrets kısmını kontrol et.")
         else:
             with st.spinner("Gemini fotoğrafı inceliyor..."):
                 try:
@@ -136,21 +136,26 @@ if kanit_dosyasi is not None and gorev_metni:
                     ACIKLAMA: [Kullanıcıya Türkçe olarak 1-2 cümleyle neden onayladığını veya neden reddettiğini samimi bir dille söyle]
                     """
                     
-                    # Ana model yoğun (503) olursa sıradaki yedek modele otomatik geçer
-                    modeller = ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.0-flash"]
+                    modeller = ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-3.8-pro"]
                     response = None
                     son_hata = None
                     
                     for model_adi in modeller:
-                        try:
-                            response = client.models.generate_content(
-                                model=model_adi,
-                                contents=[img, prompt]
-                            )
-                            break  # Başarılı olursa döngüden çık
-                        except Exception as model_hatasi:
-                            son_hata = model_hatasi
-                            continue  # Yoğunluk varsa sıradaki modeli dene
+                        for deneme in range(2):
+                            try:
+                                response = client.models.generate_content(
+                                    model=model_adi,
+                                    contents=[img, prompt]
+                                )
+                                break
+                            except Exception as model_hatasi:
+                                son_hata = model_hatasi
+                                if "503" in str(model_hatasi):
+                                    time.sleep(2)
+                                else:
+                                    break
+                        if response is not None:
+                            break
                             
                     if response is None:
                         raise son_hata
