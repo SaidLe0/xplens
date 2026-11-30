@@ -4,11 +4,14 @@ from google import genai
 from supabase import create_client
 import plotly.graph_objects as go
 from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 import json
 import os
 import hashlib
 import time
 import uuid
+import random
+import string
 
 # --- AYARLAR: GÜVENLİ SECRETS OKUMA VE TÜRKİYE SAATİ ---
 def gizli_ayar(anahtar, varsayilan=""):
@@ -23,6 +26,7 @@ SUPABASE_KEY = gizli_ayar("SUPABASE_KEY", "")
 
 TR_SAAT = timezone(timedelta(hours=3))
 DB_DOSYASI = "kullanicilar.json"
+KLAN_DOSYASI = "klanlar.json"
 
 HAKEM_KISILIKLERI = {
     "😎 Mizahi / Alaycı Hakem": "Esprili, hafif takılan, mizahi ama adil bir hakemsin.",
@@ -37,23 +41,90 @@ STAT_ISIMLERI = {
     "DIS": "⏳ DIS (Disiplin)"
 }
 
+HAFTALIK_BOSSLAR = {
+    "ejderha": {
+        "ad": "🐉 Tembellik Ejderhası",
+        "hp": 350,
+        "zayif_stat": "STR",
+        "odul_xp": 150,
+        "rozet": "🐉 Ejderha Avcısı",
+        "aciklama": "Fiziksel efor ve antrenmandan nefret eder. STR görevleri 1.5x Kritik Hasar vurur!"
+    },
+    "gozcu": {
+        "ad": "👁️ Dikkat Dağınıklığı Gözcüsü",
+        "hp": 350,
+        "zayif_stat": "INT",
+        "odul_xp": 150,
+        "rozet": "👁️ Zihin Bükücü",
+        "aciklama": "Odaklanmanı bozmaya çalışır. INT (ders, kitap, kod) görevleri 1.5x Kritik Hasar vurur!"
+    },
+    "golem": {
+        "ad": "🧪 Abur Cubur Golemi",
+        "hp": 300,
+        "zayif_stat": "VIT",
+        "odul_xp": 130,
+        "rozet": "🛡️ Demir Sağlık",
+        "aciklama": "Sağlıksız alışkanlıkların bekçisi. VIT (su, sağlıklı öğün) görevleri 1.5x Kritik Hasar vurur!"
+    },
+    "hayalet": {
+        "ad": "🕸️ Erteleme Hayaleti",
+        "hp": 350,
+        "zayif_stat": "DIS",
+        "odul_xp": 150,
+        "rozet": "⏳ Zaman Efendisi",
+        "aciklama": "'Yarın yaparım' diyenlerin kabusu. DIS (düzen, rutin) görevleri 1.5x Kritik Hasar vurur!"
+    }
+}
+
 # --- 1. VERİTABANI (SUPABASE BULUT + YEREL JSON YEDEK) ---
 @st.cache_resource
-def supabase_baglan():
-    if SUPABASE_URL and SUPABASE_KEY:
+def supabase_baglan(url, key):
+    if url and key:
         try:
-            return create_client(SUPABASE_URL, SUPABASE_KEY)
+            p = urlparse(url.strip())
+            temiz_url = f"{p.scheme}://{p.netloc}"
+            return create_client(temiz_url, key.strip())
         except Exception:
             return None
     return None
 
-supabase = supabase_baglan()
+supabase = supabase_baglan(SUPABASE_URL, SUPABASE_KEY)
 
 def sifre_hashle(sifre):
     return hashlib.sha256(sifre.encode()).hexdigest()
 
 def foto_hashle(dosya_baytlari):
     return hashlib.sha256(dosya_baytlari).hexdigest()
+
+def hafta_anahtari():
+    return datetime.now(TR_SAAT).strftime("%G-W%V")
+
+def boss_verisi_hazirla(bilgi):
+    bu_hafta = hafta_anahtari()
+    bv = bilgi.get("boss_verisi")
+    degisti = False
+
+    if not isinstance(bv, dict):
+        bv = {}
+        degisti = True
+
+    if "rozetler" not in bv or not isinstance(bv["rozetler"], list):
+        bv["rozetler"] = []
+        degisti = True
+
+    if bv.get("hafta") != bu_hafta or bv.get("boss_id") not in HAFTALIK_BOSSLAR:
+        # Haftaya göre varsayılan boss seçimi
+        boss_anahtarlari = list(HAFTALIK_BOSSLAR.keys())
+        hafta_no = datetime.now(TR_SAAT).isocalendar()[1]
+        varsayilan_boss = boss_anahtarlari[hafta_no % len(boss_anahtarlari)]
+        bv["hafta"] = bu_hafta
+        bv["boss_id"] = varsayilan_boss
+        bv["hasar"] = 0
+        bv["yenildi"] = False
+        degisti = True
+
+    bilgi["boss_verisi"] = bv
+    return degisti
 
 def kullanici_alanlarini_dogrula(bilgi):
     degisti = False
@@ -64,12 +135,16 @@ def kullanici_alanlarini_dogrula(bilgi):
         "son_gorev_tarihi": None,
         "hakem_kisiligi": "😎 Mizahi / Alaycı Hakem",
         "gecmis": [],
-        "foto_hashleri": []
+        "foto_hashleri": [],
+        "klan_kodu": None,
+        "boss_verisi": {}
     }
     for anahtar, deger in varsayilanlar.items():
-        if anahtar not in bilgi or bilgi[anahtar] is None:
+        if anahtar not in bilgi or (anahtar != "klan_kodu" and anahtar != "son_gorev_tarihi" and bilgi[anahtar] is None):
             bilgi[anahtar] = deger
             degisti = True
+    if boss_verisi_hazirla(bilgi):
+        degisti = True
     return degisti
 
 def veritabani_yukle():
@@ -105,12 +180,42 @@ def kullanici_kaydet(email, bilgi, tum_kullanicilar):
             "son_gorev_tarihi": bilgi.get("son_gorev_tarihi"),
             "hakem_kisiligi": bilgi.get("hakem_kisiligi", "😎 Mizahi / Alaycı Hakem"),
             "gecmis": bilgi.get("gecmis", []),
-            "foto_hashleri": bilgi.get("foto_hashleri", [])
+            "foto_hashleri": bilgi.get("foto_hashleri", []),
+            "klan_kodu": bilgi.get("klan_kodu"),
+            "boss_verisi": bilgi.get("boss_verisi", {})
         }
         supabase.table("kullanicilar").upsert(kayit).execute()
     else:
         with open(DB_DOSYASI, "w", encoding="utf-8") as f:
             json.dump(tum_kullanicilar, f, ensure_ascii=False, indent=4)
+
+def klanlari_yukle():
+    if supabase is not None:
+        try:
+            yanit = supabase.table("klanlar").select("*").execute()
+            return {satir["kod"]: satir for satir in (yanit.data or [])}
+        except Exception:
+            return {}
+
+    if not os.path.exists(KLAN_DOSYASI):
+        return {}
+    with open(KLAN_DOSYASI, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+def klan_kaydet(klan_obj, tum_klanlar):
+    if supabase is not None:
+        supabase.table("klanlar").upsert(klan_obj).execute()
+    else:
+        with open(KLAN_DOSYASI, "w", encoding="utf-8") as f:
+            json.dump(tum_klanlar, f, ensure_ascii=False, indent=4)
+
+def yeni_klan_kodu_uret(mevcut_klanlar):
+    karakterler = string.ascii_uppercase + string.digits
+    for _ in range(20):
+        kod = "XPL-" + "".join(random.choices(karakterler, k=4))
+        if kod not in mevcut_klanlar:
+            return kod
+    return "XPL-" + str(uuid.uuid4())[:4].upper()
 
 # --- 2. RPG VE AZALAN VERİM HESAPLAMALARI ---
 def level_hesapla(toplam_xp):
@@ -170,7 +275,6 @@ def bugunku_kolay_sayisi(bilgi):
     return sayac
 
 def kolay_taban_xp_hesapla(bugunku_adet):
-    # 1. kolay: 20, 2.: 15, 3.: 10, 4.: 5, 5. ve sonrası: 2 XP
     tablo = [20, 15, 10, 5]
     if bugunku_adet < len(tablo):
         return tablo[bugunku_adet]
@@ -225,6 +329,35 @@ def cevabi_ayristir(metin):
 
     return durum, zorluk, stat, aciklama
 
+def liderlik_tablosu_olustur(oyuncu_sozlugu, aktif_email):
+    sirali_liste = sorted(oyuncu_sozlugu.items(), key=lambda x: x[1]["xp"], reverse=True)
+    tablo_verisi = []
+    for sira, (email, bilgi) in enumerate(sirali_liste, start=1):
+        kullanici_alanlarini_dogrula(bilgi)
+        if sira == 1:
+            madalya = "🥇 1."
+        elif sira == 2:
+            madalya = "🥈 2."
+        elif sira == 3:
+            madalya = "🥉 3."
+        else:
+            madalya = f"#{sira}"
+
+        k_level, _, _ = level_hesapla(bilgi["xp"])
+        k_unvan = unvan_hesapla(bilgi["stats"])
+        k_streak = aktif_streak_getir(bilgi)
+        ad_gosterim = f"{bilgi['ad']} (Sen)" if email == aktif_email else bilgi["ad"]
+
+        tablo_verisi.append({
+            "Sıra": madalya,
+            "Oyuncu": ad_gosterim,
+            "Unvan": k_unvan,
+            "Seri": f"🔥 {k_streak} gün",
+            "Level": f"Level {k_level}",
+            "Toplam XP": f"{bilgi['xp']} XP"
+        })
+    return tablo_verisi
+
 # --- 3. OTURUM KONTROLÜ ---
 if "aktif_kullanici" not in st.session_state:
     st.session_state.aktif_kullanici = None
@@ -232,11 +365,12 @@ if "secili_todo_id" not in st.session_state:
     st.session_state.secili_todo_id = None
 
 kullanicilar = veritabani_yukle()
+klanlar = klanlari_yukle()
 
 # --- 4. GİRİŞ YAP / KAYIT OL EKRANI ---
 if st.session_state.aktif_kullanici is None:
     st.title("🔐 XPLens'e Hoş Geldin")
-    st.write("Görevlerini yapay zekaya kanıtla, RPG statlarını geliştir, serini koru ve sıralamada zirveye çık!")
+    st.write("Görevlerini yapay zekaya kanıtla, haftalık Boss'ları indir, arkadaş klanını kur ve zirveye çık!")
 
     if supabase is not None:
         st.caption("☁️ Bulut veritabanı aktif — verilerin kalıcı olarak korunuyor.")
@@ -279,8 +413,11 @@ if st.session_state.aktif_kullanici is None:
                     "son_gorev_tarihi": None,
                     "hakem_kisiligi": "😎 Mizahi / Alaycı Hakem",
                     "gecmis": [],
-                    "foto_hashleri": []
+                    "foto_hashleri": [],
+                    "klan_kodu": None,
+                    "boss_verisi": {}
                 }
+                kullanici_alanlarini_dogrula(yeni_hesap)
                 kullanicilar[kayit_email] = yeni_hesap
                 kullanici_kaydet(kayit_email, yeni_hesap, kullanicilar)
                 st.success("Hesabın oluşturuldu! Şimdi 'Giriş Yap' sekmesinden giriş yapabilirsin.")
@@ -305,9 +442,17 @@ unvan = unvan_hesapla(kullanici_bilgisi["stats"])
 bugunku_kolay = bugunku_kolay_sayisi(kullanici_bilgisi)
 siradaki_kolay_xp = kolay_taban_xp_hesapla(bugunku_kolay)
 
+aktif_klan_kodu = kullanici_bilgisi.get("klan_kodu")
+aktif_klan = klanlar.get(aktif_klan_kodu) if aktif_klan_kodu else None
+
+boss_verisi = kullanici_bilgisi["boss_verisi"]
+aktif_boss = HAFTALIK_BOSSLAR[boss_verisi["boss_id"]]
+
 with st.sidebar:
     st.subheader(f"👤 {kullanici_bilgisi['ad']}")
     st.caption(f"**{unvan}**")
+    if aktif_klan:
+        st.caption(f"🛡️ Klan: **{aktif_klan['ad']}** (`{aktif_klan_kodu}`)")
     st.caption(f"📧 {aktif_email}")
     st.caption("☁️ Bulut DB: Bağlı" if supabase else "💾 Yerel JSON Modu")
     st.divider()
@@ -352,10 +497,11 @@ st.progress(
 st.divider()
 
 # --- 6. SEKMELER ---
-tab_gorev, tab_profil, tab_liderlik = st.tabs([
-    "📝 To-Do & Görev Doğrula",
+tab_gorev, tab_boss, tab_profil, tab_lig = st.tabs([
+    "📝 To-Do & Görev",
+    "⚔️ Haftalık Boss",
     "📊 Karakter & Statlar",
-    "🏆 Liderlik Tablosu"
+    "🏆 Ligler & Klan"
 ])
 
 with tab_gorev:
@@ -412,7 +558,7 @@ with tab_gorev:
     st.subheader("📸 Görevi Kanıtla")
     st.caption(
         f"💡 **Taban XP:** Sıradaki Kolay **{siradaki_kolay_xp} XP** (Bugün {bugunku_kolay} kolay yapıldı) | "
-        f"Orta **50 XP** | Zor **100 XP** • **Seri Çarpanı:** `{carpan}x`"
+        f"Orta **50 XP** | Zor **100 XP** • **Aktif Boss:** {aktif_boss['ad']} (Zayıflık: `{aktif_boss['zayif_stat']}`)"
     )
 
     secili_todo_obj = next(
@@ -547,6 +693,21 @@ with tab_gorev:
                                 kullanici_bilgisi["xp"] += kazanilan_xp
                                 kullanici_bilgisi["stats"][stat] += kazanilan_xp
 
+                                # --- HAFTALIK BOSS HASAR HESAPLAMA ---
+                                kritik_mi = (stat == aktif_boss["zayif_stat"])
+                                boss_hasar = round(kazanilan_xp * 1.5) if kritik_mi else kazanilan_xp
+                                boss_verisi["hasar"] = boss_verisi.get("hasar", 0) + boss_hasar
+                                boss_mesaji = f"⚔️ **{aktif_boss['ad']}** hedefine **-{boss_hasar} HP** vurdun!"
+                                if kritik_mi:
+                                    boss_mesaji = f"💥 **KRİTİK VURUŞ (1.5x)!** {aktif_boss['ad']} hedefine **-{boss_hasar} HP** vurdun!"
+
+                                boss_yeni_yenildi = False
+                                if not boss_verisi.get("yenildi") and boss_verisi["hasar"] >= aktif_boss["hp"]:
+                                    boss_verisi["yenildi"] = True
+                                    boss_yeni_yenildi = True
+                                    kullanici_bilgisi["xp"] += aktif_boss["odul_xp"]
+                                    boss_verisi["rozetler"].append(aktif_boss["rozet"])
+
                                 kullanici_bilgisi["foto_hashleri"].insert(0, mevcut_foto_hash)
                                 kullanici_bilgisi["foto_hashleri"] = kullanici_bilgisi["foto_hashleri"][:100]
 
@@ -571,8 +732,14 @@ with tab_gorev:
                                 st.success(
                                     f"✅ Görev Onaylandı! | **{zorluk_etiketi}** | **{STAT_ISIMLERI[stat]}** | "
                                     f"**+{kazanilan_xp} XP**{carpan_notu}\n\n"
+                                    f"{boss_mesaji}\n\n"
                                     f"**Hakem ({secilen_kisilik}):** {aciklama}"
                                 )
+                                if boss_yeni_yenildi:
+                                    st.success(
+                                        f"🏆 **HAFTALIK BOSS YENİLDİ!** {aktif_boss['ad']} yere serildi!\n\n"
+                                        f"🎁 **+{aktif_boss['odul_xp']} Bonus XP** ve **{aktif_boss['rozet']}** rozeti profiline eklendi!"
+                                    )
                                 st.balloons()
 
                                 if st.button("Profili ve Tabloyu Güncelle"):
@@ -583,6 +750,62 @@ with tab_gorev:
                         except Exception as e:
                             st.error(f"Sunucular şu an çok yoğun, birkaç saniye sonra tekrar dene. (Detay: {e})")
 
+with tab_boss:
+    st.subheader(f"⚔️ Haftalık Boss — {aktif_boss['ad']}")
+    st.caption(f"📅 Hafta: `{boss_verisi['hafta']}` • {aktif_boss['aciklama']}")
+
+    toplam_hp = aktif_boss["hp"]
+    verilen_hasar = boss_verisi.get("hasar", 0)
+    kalan_hp = max(toplam_hp - verilen_hasar, 0)
+
+    b1, b2, b3 = st.columns(3)
+    b1.metric("❤️ Kalan Boss HP", f"{kalan_hp} / {toplam_hp}")
+    b2.metric("🎯 Zayıf Stat (1.5x)", STAT_ISIMLERI[aktif_boss["zayif_stat"]])
+    b3.metric("🎁 Ödül", f"+{aktif_boss['odul_xp']} XP", aktif_boss["rozet"])
+
+    st.progress(kalan_hp / toplam_hp, text=f"Boss Can Barı: %{round((kalan_hp / toplam_hp) * 100)} kaldı (Toplam Vurduğun Hasar: {verilen_hasar} HP)")
+
+    if boss_verisi.get("yenildi"):
+        st.success(f"🎉 Bu haftanın Boss'unu yendin ve **{aktif_boss['rozet']}** rozetini kaptın! Pazartesi yeni Boss gelecek.")
+    elif verilen_hasar == 0:
+        st.info("Bu hafta henüz Boss'a vurmadın. İstersen aşağıdan bu hafta savaşacağın Boss'u değiştirebilirsin:")
+        boss_secenekleri = {k: f"{v['ad']} (Zayıflık: {v['zayif_stat']} | {v['hp']} HP)" for k, v in HAFTALIK_BOSSLAR.items()}
+        yeni_boss_id = st.selectbox(
+            "Haftalık Boss Seç:",
+            list(boss_secenekleri.keys()),
+            format_func=lambda x: boss_secenekleri[x],
+            index=list(boss_secenekleri.keys()).index(boss_verisi["boss_id"])
+        )
+        if yeni_boss_id != boss_verisi["boss_id"]:
+            boss_verisi["boss_id"] = yeni_boss_id
+            kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+            st.rerun()
+
+    st.divider()
+
+    # --- CO-OP KLAN BOSS'U ---
+    st.subheader("👹 Co-op Klan Boss'u (Ekip Savaşı)")
+    if not aktif_klan:
+        st.info("Bir klana katıldığında veya kendi klanını kurduğunda arkadaşlarınla birlikte dev **Klan Boss'una** saldırabilirsin! (🏆 Ligler & Klan sekmesine git)")
+    else:
+        klan_uyeleri = {e: b for e, b in kullanicilar.items() if b.get("klan_kodu") == aktif_klan_kodu}
+        klan_boss_hp = max(len(klan_uyeleri), 1) * 400
+        bu_hafta = hafta_anahtari()
+        klan_toplam_hasar = sum(
+            b.get("boss_verisi", {}).get("hasar", 0)
+            for b in klan_uyeleri.values()
+            if b.get("boss_verisi", {}).get("hafta") == bu_hafta
+        )
+        klan_kalan_hp = max(klan_boss_hp - klan_toplam_hasar, 0)
+
+        st.markdown(f"**🛡️ {aktif_klan['ad']}** klanının bu haftaki ortak hedefi ({len(klan_uyeleri)} üye × 400 HP):")
+        st.progress(
+            klan_kalan_hp / klan_boss_hp,
+            text=f"Klan Boss'u Kalan HP: {klan_kalan_hp} / {klan_boss_hp} (Ekip Toplam Hasarı: {klan_toplam_hasar} HP)"
+        )
+        if klan_kalan_hp == 0:
+            st.success(f"🔥 TEBRİKLER! **{aktif_klan['ad']}** klanı bu haftaki Dev Klan Boss'unu ekipçe indirdi!")
+
 with tab_profil:
     st.subheader(f"📊 {kullanici_bilgisi['ad']} — {unvan}")
 
@@ -592,6 +815,15 @@ with tab_profil:
     s2.metric("🧠 INT (Zeka)", f"{stats['INT']} XP")
     s3.metric("🛡️ VIT (Sağlık)", f"{stats['VIT']} XP")
     s4.metric("⏳ DIS (Disiplin)", f"{stats['DIS']} XP")
+
+    # Rozet Vitrini
+    rozetler = boss_verisi.get("rozetler", [])
+    if rozetler:
+        rozet_sayim = {}
+        for r in rozetler:
+            rozet_sayim[r] = rozet_sayim.get(r, 0) + 1
+        rozet_metni = " • ".join([f"**{r}** (x{adet})" if adet > 1 else f"**{r}**" for r, adet in rozet_sayim.items()])
+        st.info(f"🏅 **Boss Rozetlerin:** {rozet_metni}")
 
     kategoriler = ["STR (Güç)", "INT (Zeka)", "VIT (Sağlık)", "DIS (Disiplin)", "STR (Güç)"]
     degerler = [stats["STR"], stats["INT"], stats["VIT"], stats["DIS"], stats["STR"]]
@@ -648,38 +880,64 @@ with tab_profil:
             hide_index=True
         )
 
-with tab_liderlik:
-    st.subheader("🏆 XPLens Şampiyonlar Ligi")
+with tab_lig:
+    st.subheader("🛡️ Arkadaş Ligi (Klanın)")
+
+    if aktif_klan:
+        klan_uyeleri = {e: b for e, b in kullanicilar.items() if b.get("klan_kodu") == aktif_klan_kodu}
+        klan_toplam_xp = sum(b["xp"] for b in klan_uyeleri.values())
+
+        k1, k2, k3 = st.columns(3)
+        k1.metric("🛡️ Klan Adı", aktif_klan["ad"])
+        k2.metric("🔑 Davet Kodu", aktif_klan_kodu)
+        k3.metric("✨ Klan Toplam XP", f"{klan_toplam_xp} XP", f"{len(klan_uyeleri)} Üye")
+
+        st.caption(f"Arkadaşlarını davet etmek için bu kodu paylaş: **`{aktif_klan_kodu}`**")
+        st.dataframe(liderlik_tablosu_olustur(klan_uyeleri, aktif_email), use_container_width=True, hide_index=True)
+
+        if st.button("🚪 Klandan Ayrıl"):
+            kullanici_bilgisi["klan_kodu"] = None
+            kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+            st.rerun()
+    else:
+        col_kur, col_katil = st.columns(2)
+        with col_kur:
+            st.markdown("**➕ Yeni Klan Kur**")
+            yeni_klan_adi = st.text_input("Klan Adı:", placeholder="Örn: Gaziantep Tayfa", key="yeni_klan_adi").strip()
+            if st.button("Klan Oluştur", use_container_width=True):
+                if not yeni_klan_adi:
+                    st.warning("Önce bir klan adı yaz.")
+                else:
+                    yeni_kod = yeni_klan_kodu_uret(klanlar)
+                    klan_obj = {
+                        "kod": yeni_kod,
+                        "ad": yeni_klan_adi,
+                        "kurucu_email": aktif_email,
+                        "olusturma_tarihi": datetime.now(TR_SAAT).strftime("%d.%m.%Y")
+                    }
+                    klanlar[yeni_kod] = klan_obj
+                    klan_kaydet(klan_obj, klanlar)
+                    kullanici_bilgisi["klan_kodu"] = yeni_kod
+                    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                    st.success(f"Klan kuruldu! Davet kodun: **{yeni_kod}**")
+                    st.rerun()
+
+        with col_katil:
+            st.markdown("**🔑 Davet Koduyla Katıl**")
+            girilen_kod = st.text_input("Klan Kodu:", placeholder="Örn: XPL-4K9A", key="girilen_kod").strip().upper()
+            if st.button("Klana Katıl", use_container_width=True):
+                if girilen_kod in klanlar:
+                    kullanici_bilgisi["klan_kodu"] = girilen_kod
+                    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                    st.success(f"**{klanlar[girilen_kod]['ad']}** klanına katıldın!")
+                    st.rerun()
+                else:
+                    st.error("Bu koda ait bir klan bulunamadı!")
+
+    st.divider()
+    st.subheader("🌍 Global Şampiyonlar Ligi")
 
     if not kullanicilar:
         st.info("Henüz sıralamada kimse yok.")
     else:
-        sirali_liste = sorted(kullanicilar.items(), key=lambda x: x[1]["xp"], reverse=True)
-
-        tablo_verisi = []
-        for sira, (email, bilgi) in enumerate(sirali_liste, start=1):
-            kullanici_alanlarini_dogrula(bilgi)
-            if sira == 1:
-                madalya = "🥇 1."
-            elif sira == 2:
-                madalya = "🥈 2."
-            elif sira == 3:
-                madalya = "🥉 3."
-            else:
-                madalya = f"#{sira}"
-
-            k_level, _, _ = level_hesapla(bilgi["xp"])
-            k_unvan = unvan_hesapla(bilgi["stats"])
-            k_streak = aktif_streak_getir(bilgi)
-            ad_gosterim = f"{bilgi['ad']} (Sen)" if email == aktif_email else bilgi["ad"]
-
-            tablo_verisi.append({
-                "Sıra": madalya,
-                "Oyuncu": ad_gosterim,
-                "Unvan": k_unvan,
-                "Seri": f"🔥 {k_streak} gün",
-                "Level": f"Level {k_level}",
-                "Toplam XP": f"{bilgi['xp']} XP"
-            })
-
-        st.dataframe(tablo_verisi, use_container_width=True, hide_index=True)
+        st.dataframe(liderlik_tablosu_olustur(kullanicilar, aktif_email), use_container_width=True, hide_index=True)
