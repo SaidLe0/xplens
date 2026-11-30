@@ -5,6 +5,7 @@ import json
 import os
 import hashlib
 import time
+import uuid
 
 # --- AYARLAR: GÜVENLİ API KEY OKUMA ---
 try:
@@ -28,16 +29,31 @@ def veritabani_kaydet(veriler):
     with open(DB_DOSYASI, "w", encoding="utf-8") as f:
         json.dump(veriler, f, ensure_ascii=False, indent=4)
 
-# --- 2. OTURUM (SESSION) KONTROLÜ ---
+# --- 2. %15 ARTAN LEVEL HESAPLAMA FONKSİYONU ---
+def level_hesapla(toplam_xp):
+    level = 1
+    gereken_xp = 100
+    kalan_xp = toplam_xp
+    
+    while kalan_xp >= gereken_xp:
+        kalan_xp -= gereken_xp
+        level += 1
+        gereken_xp = round(gereken_xp * 1.15)  # Her seviyede %15 artış
+        
+    return level, kalan_xp, gereken_xp
+
+# --- 3. OTURUM (SESSION) KONTROLÜ ---
 if "aktif_kullanici" not in st.session_state:
     st.session_state.aktif_kullanici = None
+if "secili_todo_id" not in st.session_state:
+    st.session_state.secili_todo_id = None
 
 kullanicilar = veritabani_yukle()
 
-# --- 3. GİRİŞ YAP / KAYIT OL EKRANI ---
+# --- 4. GİRİŞ YAP / KAYIT OL EKRANI ---
 if st.session_state.aktif_kullanici is None:
     st.title("🔐 XPLens'e Hoş Geldin")
-    st.write("Görevlerini yapay zekaya kanıtlamak, zorluk seviyesine göre XP kazanmak ve sıralamada yükselmek için giriş yap.")
+    st.write("To-Do listeni oluştur, görevlerini yapay zekaya kanıtla, zorluk seviyesine göre XP kazan ve sıralamada yüksel!")
     
     sekme_giris, sekme_kayit = st.tabs(["Giriş Yap", "Kayıt Ol"])
     
@@ -68,19 +84,25 @@ if st.session_state.aktif_kullanici is None:
                 kullanicilar[kayit_email] = {
                     "ad": kayit_ad,
                     "sifre": sifre_hashle(kayit_sifre),
-                    "xp": 0
+                    "xp": 0,
+                    "todos": []
                 }
                 veritabani_kaydet(kullanicilar)
                 st.success("Hesabın oluşturuldu! Şimdi 'Giriş Yap' sekmesinden giriş yapabilirsin.")
 
     st.stop()
 
-# --- 4. ANA UYGULAMA ---
+# --- 5. ANA UYGULAMA ---
 aktif_email = st.session_state.aktif_kullanici
 kullanici_bilgisi = kullanicilar[aktif_email]
+
+# Eski kayıtlarda 'todos' anahtarı yoksa otomatik oluştur
+if "todos" not in kullanici_bilgisi:
+    kullanici_bilgisi["todos"] = []
+    veritabani_kaydet(kullanicilar)
+
 mevcut_xp = kullanici_bilgisi["xp"]
-level = (mevcut_xp // 100) + 1
-kalan_xp = mevcut_xp % 100
+level, kalan_xp, gereken_xp = level_hesapla(mevcut_xp)
 
 with st.sidebar:
     st.subheader(f"👤 Hoş geldin, {kullanici_bilgisi['ad']}!")
@@ -94,6 +116,7 @@ with st.sidebar:
         
     if st.button("🚪 Çıkış Yap"):
         st.session_state.aktif_kullanici = None
+        st.session_state.secili_todo_id = None
         st.rerun()
 
 st.title("XPLens: Yapay Zeka Hakemi 🎯")
@@ -101,16 +124,74 @@ st.title("XPLens: Yapay Zeka Hakemi 🎯")
 col1, col2 = st.columns(2)
 col1.metric("🏅 Mevcut Level", f"Level {level}")
 col2.metric("✨ Toplam XP", f"{mevcut_xp} XP")
-st.progress(kalan_xp / 100.0, text=f"Sonraki Level'a: {100 - kalan_xp} XP kaldı")
+st.progress(min(kalan_xp / gereken_xp, 1.0), text=f"Level {level + 1} için: {kalan_xp} / {gereken_xp} XP ({gereken_xp - kalan_xp} XP kaldı)")
 st.divider()
 
-# --- 5. SEKMELER: GÖREV DOĞRULA & LİDERLİK TABLOSU ---
-tab_gorev, tab_liderlik = st.tabs(["🎯 Görev Doğrula", "🏆 Liderlik Tablosu"])
+# --- 6. SEKMELER: TO-DO & GÖREV DOĞRULA | LİDERLİK TABLOSU ---
+tab_gorev, tab_liderlik = st.tabs(["📝 To-Do & Görev Doğrula", "🏆 Liderlik Tablosu"])
 
 with tab_gorev:
-    st.caption("💡 **XP Sistemi:** Basit görevler (su içmek vb.) **20 XP**, orta görevler (kitap okumak, oda toplamak) **50 XP**, zorlu görevler (ağır antrenman, uzun ders çalışma) **100 XP** kazandırır.")
+    # --- BÖLÜM A: KİŞİSEL TO-DO LİSTESİ ---
+    st.subheader("📋 Yapılacaklar Listem (To-Do)")
     
-    gorev_metni = st.text_input("Ne görev yaptın? (Örn: 'Dambılla ağır kol antrenmanı yaptım', '2 saat matematik çözdüm', 'Su içtim')")
+    col_ekle_input, col_ekle_btn = st.columns([4, 1])
+    with col_ekle_input:
+        yeni_gorev = st.text_input("Listeye yeni hedef ekle:", placeholder="Örn: 30 dk dambıl çalış, 20 soru matematik çöz...", label_visibility="collapsed")
+    with col_ekle_btn:
+        if st.button("➕ Ekle", use_container_width=True) and yeni_gorev.strip():
+            kullanicilar[aktif_email]["todos"].append({
+                "id": str(uuid.uuid4())[:8],
+                "metin": yeni_gorev.strip(),
+                "tamamlandi": False
+            })
+            veritabani_kaydet(kullanicilar)
+            st.rerun()
+            
+    todos = kullanicilar[aktif_email]["todos"]
+    
+    if not todos:
+        st.info("Listen şu an boş. Yukarıdan günlük hedeflerini ekleyebilir veya aşağıdan doğrudan anlık görev kanıtlayabilirsin.")
+    else:
+        for todo in todos:
+            c1, c2, c3 = st.columns([5, 2, 1])
+            with c1:
+                if todo["tamamlandi"]:
+                    st.markdown(f"✅ ~~{todo['metin']}~~")
+                else:
+                    isaretli = (st.session_state.secili_todo_id == todo["id"])
+                    etiket = f"👉 **{todo['metin']}** *(Seçili)*" if isaretli else f"⬜ {todo['metin']}"
+                    st.markdown(etiket)
+            with c2:
+                if not todo["tamamlandi"]:
+                    if st.button("📸 Kanıtla", key=f"sec_{todo['id']}", use_container_width=True):
+                        st.session_state.secili_todo_id = todo["id"]
+                        st.rerun()
+            with c3:
+                if st.button("🗑️", key=f"sil_{todo['id']}", help="Görevi sil"):
+                    kullanicilar[aktif_email]["todos"] = [t for t in todos if t["id"] != todo["id"]]
+                    if st.session_state.secili_todo_id == todo["id"]:
+                        st.session_state.secili_todo_id = None
+                    veritabani_kaydet(kullanicilar)
+                    st.rerun()
+
+    st.divider()
+
+    # --- BÖLÜM B: KAMERA VE YAPAY ZEKA DOĞRULAMA ---
+    st.subheader("📸 Görevi Kanıtla")
+    st.caption("💡 **XP Sistemi:** Basit görevler **20 XP**, orta görevler **50 XP**, zorlu görevler **100 XP** kazandırır.")
+
+    # Eğer To-Do listesinden bir görev seçildiyse kutuyu otomatik doldur
+    secili_todo_obj = next((t for t in todos if t["id"] == st.session_state.secili_todo_id and not t["tamamlandi"]), None)
+    
+    if secili_todo_obj:
+        col_bilgi, col_iptal = st.columns([4, 1])
+        col_bilgi.info(f"🎯 Seçili To-Do Görevi: **{secili_todo_obj['metin']}**")
+        if col_iptal.button("Seçimi Kaldır"):
+            st.session_state.secili_todo_id = None
+            st.rerun()
+        gorev_metni = secili_todo_obj["metin"]
+    else:
+        gorev_metni = st.text_input("Veya anlık bir görev yaz:", placeholder="Örn: Su içtim, Odamı topladım...")
 
     secim = st.radio("Kanıt Yöntemi Seç:", ["📸 Kamerayla Fotoğraf Çek", "📁 Bilgisayardan/Telefondan Fotoğraf Yükle"], horizontal=True)
 
@@ -120,7 +201,7 @@ with tab_gorev:
         kanit_dosyasi = st.file_uploader("Kanıt fotoğrafını yükle", type=["jpg", "jpeg", "png"])
 
     if kanit_dosyasi is not None and gorev_metni:
-        if st.button("🚀 Yapay Zekaya Doğrulat"):
+        if st.button("🚀 Yapay Zekaya Doğrulat", type="primary"):
             if not api_key:
                 st.error("API Key bulunamadı! Streamlit ayarlarından Secrets kısmını kontrol et.")
             else:
@@ -184,7 +265,6 @@ with tab_gorev:
                         cevap_metni = response.text.strip()
                         
                         if "DURUM: ONAY" in cevap_metni:
-                            # Zorluk seviyesine göre XP hesapla
                             kazanilan_xp = 50
                             zorluk_etiketi = "ORTA 🟡"
                             
@@ -196,12 +276,20 @@ with tab_gorev:
                                 zorluk_etiketi = "ZOR 🔴"
                                 
                             kullanicilar[aktif_email]["xp"] += kazanilan_xp
+                            
+                            # Eğer To-Do listesinden seçilmiş bir görevse tamamlandı olarak işaretle
+                            if secili_todo_obj:
+                                for t in kullanicilar[aktif_email]["todos"]:
+                                    if t["id"] == secili_todo_obj["id"]:
+                                        t["tamamlandi"] = True
+                                st.session_state.secili_todo_id = None
+                                
                             veritabani_kaydet(kullanicilar)
                             
                             aciklama = cevap_metni.split('ACIKLAMA:')[-1].strip() if 'ACIKLAMA:' in cevap_metni else ""
                             st.success(f"✅ Görev Onaylandı! | Zorluk: **{zorluk_etiketi}** | **+{kazanilan_xp} XP** Kazanıldı!\n\n**Hakem Yorumu:** {aciklama}")
                             st.balloons()
-                            if st.button("Puanı ve Sıralamayı Güncelle"):
+                            if st.button("Tabloyu ve Listeyi Güncelle"):
                                 st.rerun()
                         else:
                             aciklama = cevap_metni.split('ACIKLAMA:')[-1].strip() if 'ACIKLAMA:' in cevap_metni else cevap_metni
@@ -216,7 +304,6 @@ with tab_liderlik:
     if not kullanicilar:
         st.info("Henüz sıralamada kimse yok.")
     else:
-        # Kullanıcıları XP'ye göre büyükten küçüğe sırala
         sirali_liste = sorted(kullanicilar.items(), key=lambda x: x[1]["xp"], reverse=True)
         
         tablo_verisi = []
@@ -230,7 +317,7 @@ with tab_liderlik:
             else:
                 madalya = f"#{sira}"
                 
-            kullanici_level = (bilgi["xp"] // 100) + 1
+            kullanici_level, _, _ = level_hesapla(bilgi["xp"])
             ad_gosterim = f"{bilgi['ad']} (Sen)" if email == aktif_email else bilgi["ad"]
             
             tablo_verisi.append({
