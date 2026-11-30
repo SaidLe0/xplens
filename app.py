@@ -3,8 +3,9 @@ from PIL import Image
 from google import genai
 from supabase import create_client
 import plotly.graph_objects as go
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, date, timedelta, timezone
 from urllib.parse import urlparse
+import calendar
 import json
 import os
 import hashlib
@@ -27,6 +28,12 @@ SUPABASE_KEY = gizli_ayar("SUPABASE_KEY", "")
 TR_SAAT = timezone(timedelta(hours=3))
 DB_DOSYASI = "kullanicilar.json"
 KLAN_DOSYASI = "klanlar.json"
+
+TR_AYLAR = [
+    "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
+    "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"
+]
+TR_GUNLER = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"]
 
 HAKEM_KISILIKLERI = {
     "😎 Mizahi / Alaycı Hakem": "Esprili, hafif takılan, mizahi ama adil bir hakemsin.",
@@ -113,7 +120,6 @@ def boss_verisi_hazirla(bilgi):
         degisti = True
 
     if bv.get("hafta") != bu_hafta or bv.get("boss_id") not in HAFTALIK_BOSSLAR:
-        # Haftaya göre varsayılan boss seçimi
         boss_anahtarlari = list(HAFTALIK_BOSSLAR.keys())
         hafta_no = datetime.now(TR_SAAT).isocalendar()[1]
         varsayilan_boss = boss_anahtarlari[hafta_no % len(boss_anahtarlari)]
@@ -217,7 +223,7 @@ def yeni_klan_kodu_uret(mevcut_klanlar):
             return kod
     return "XPL-" + str(uuid.uuid4())[:4].upper()
 
-# --- 2. RPG VE AZALAN VERİM HESAPLAMALARI ---
+# --- 2. RPG VE TAKVİM HESAPLAMALARI ---
 def level_hesapla(toplam_xp):
     level = 1
     gereken_xp = 100
@@ -279,6 +285,156 @@ def kolay_taban_xp_hesapla(bugunku_adet):
     if bugunku_adet < len(tablo):
         return tablo[bugunku_adet]
     return 2
+
+def gecmis_tarih_ozeti(gecmis):
+    """Geçmiş görevleri YYYY-MM-DD anahtarıyla günlük sayı, XP ve liste olarak gruplar."""
+    ozet = {}
+    for g in gecmis:
+        tarih_str = g.get("tarih", "")
+        if len(tarih_str) < 10:
+            continue
+        try:
+            gun_obj = datetime.strptime(tarih_str[:10], "%d.%m.%Y").date()
+            iso = gun_obj.isoformat()
+            if iso not in ozet:
+                ozet[iso] = {"adet": 0, "xp": 0, "gorevler": []}
+            ozet[iso]["adet"] += 1
+            ozet[iso]["xp"] += g.get("xp", 0)
+            ozet[iso]["gorevler"].append(g)
+        except ValueError:
+            continue
+    return ozet
+
+def isi_haritasi_ciz(gunluk_ozet, bugun):
+    """Son 12 haftanın (84 gün) GitHub tarzı aktivite ısı haritasını oluşturur."""
+    bu_hafta_pzt = bugun - timedelta(days=bugun.weekday())
+    baslangic = bu_hafta_pzt - timedelta(weeks=11)
+
+    z_matris = [[None for _ in range(12)] for _ in range(7)]
+    hover_matris = [["" for _ in range(12)] for _ in range(7)]
+    x_etiketler = []
+
+    for hafta_idx in range(12):
+        hafta_pzt = baslangic + timedelta(weeks=hafta_idx)
+        x_etiketler.append(hafta_pzt.strftime("%d %b"))
+        for gun_idx in range(7):
+            tarih_obj = hafta_pzt + timedelta(days=gun_idx)
+            if tarih_obj > bugun:
+                z_matris[gun_idx][hafta_idx] = None
+                hover_matris[gun_idx][hafta_idx] = ""
+            else:
+                iso = tarih_obj.isoformat()
+                veri = gunluk_ozet.get(iso, {"adet": 0, "xp": 0})
+                z_matris[gun_idx][hafta_idx] = min(veri["adet"], 4)
+                hover_matris[gun_idx][hafta_idx] = (
+                    f"<b>{tarih_obj.strftime('%d.%m.%Y')}</b><br>"
+                    f"Görev: {veri['adet']}<br>"
+                    f"XP: +{veri['xp']} XP"
+                )
+
+    fig = go.Figure(
+        data=go.Heatmap(
+            z=z_matris,
+            x=x_etiketler,
+            y=TR_GUNLER,
+            text=hover_matris,
+            hoverinfo="text",
+            zmin=0,
+            zmax=4,
+            xgap=4,
+            ygap=4,
+            showscale=False,
+            colorscale=[
+                [0.0, "#1e222a"],
+                [0.25, "#0e4429"],
+                [0.5, "#006d32"],
+                [0.75, "#26a641"],
+                [1.0, "#39d353"]
+            ]
+        )
+    )
+    fig.update_layout(
+        yaxis=dict(autorange="reversed", showgrid=False, zeroline=False),
+        xaxis=dict(showgrid=False, zeroline=False, side="top"),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        margin=dict(l=35, r=10, t=30, b=10),
+        height=230
+    )
+    return fig
+
+def aylik_takvim_html(yil, ay, gunluk_ozet, todos, bugun, secili_gun):
+    """Koyu tema uyumlu şık aylık takvim tablosu üretir."""
+    planli_gunler = {}
+    for t in todos:
+        t_tarih = t.get("tarih")
+        if t_tarih and not t.get("tamamlandi"):
+            planli_gunler[t_tarih] = planli_gunler.get(t_tarih, 0) + 1
+
+    haftalar = calendar.monthcalendar(yil, ay)
+    html = """
+    <style>
+        .xpl-cal { width: 100%; border-collapse: separate; border-spacing: 6px; table-layout: fixed; }
+        .xpl-cal th { text-align: center; padding: 6px; color: #9ca3af; font-size: 13px; font-weight: 600; }
+        .xpl-cal td {
+            height: 68px; vertical-align: top; padding: 6px; border-radius: 8px;
+            background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);
+            font-size: 13px;
+        }
+        .xpl-cal td.bos { background: transparent; border: none; }
+        .xpl-cal td.aktif { background: rgba(16, 185, 129, 0.16); border-color: rgba(16, 185, 129, 0.45); }
+        .xpl-cal td.yogun { background: rgba(34, 197, 94, 0.30); border-color: rgba(57, 211, 83, 0.75); }
+        .xpl-cal td.bugun { border: 2px solid #00D4FF !important; }
+        .xpl-cal td.secili { box-shadow: 0 0 0 2px #f59e0b inset; }
+        .xpl-gun-no { font-weight: 700; font-size: 14px; }
+        .xpl-etiket { font-size: 11px; margin-top: 4px; color: #d1d5db; line-height: 1.25; }
+    </style>
+    <table class="xpl-cal">
+        <thead><tr>
+    """
+    for g in TR_GUNLER:
+        html += f"<th>{g}</th>"
+    html += "</tr></thead><tbody>"
+
+    for hafta in haftalar:
+        html += "<tr>"
+        for gun_no in hafta:
+            if gun_no == 0:
+                html += '<td class="bos"></td>'
+            else:
+                tarih_obj = date(yil, ay, gun_no)
+                iso = tarih_obj.isoformat()
+                ozet = gunluk_ozet.get(iso)
+                plan_adet = planli_gunler.get(iso, 0)
+
+                siniflar = []
+                if ozet and ozet["adet"] >= 3:
+                    siniflar.append("yogun")
+                elif ozet and ozet["adet"] > 0:
+                    siniflar.append("aktif")
+                if tarih_obj == bugun:
+                    siniflar.append("bugun")
+                if tarih_obj == secili_gun:
+                    siniflar.append("secili")
+
+                detaylar = []
+                if ozet and ozet["adet"] > 0:
+                    ikon = "🔥" if ozet["adet"] >= 3 else "🟢"
+                    detaylar.append(f"{ikon} {ozet['adet']} ({ozet['xp']} XP)")
+                if plan_adet > 0:
+                    detaylar.append(f"📌 {plan_adet} plan")
+
+                etiket_html = "<br>".join(detaylar)
+                html += (
+                    f'<td class="{" ".join(siniflar)}">'
+                    f'<div class="xpl-gun-no">{gun_no}</div>'
+                    f'<div class="xpl-etiket">{etiket_html}</div>'
+                    f'</td>'
+                )
+        html += "</tr>"
+
+    html += "</tbody></table>"
+    return html
 
 def unvan_hesapla(stats):
     toplam = sum(stats.values())
@@ -434,6 +590,7 @@ kullanici_bilgisi = kullanicilar[aktif_email]
 if kullanici_alanlarini_dogrula(kullanici_bilgisi):
     kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
 
+bugun_tarih = datetime.now(TR_SAAT).date()
 mevcut_xp = kullanici_bilgisi["xp"]
 level, kalan_xp, gereken_xp = level_hesapla(mevcut_xp)
 guncel_streak = aktif_streak_getir(kullanici_bilgisi)
@@ -497,8 +654,9 @@ st.progress(
 st.divider()
 
 # --- 6. SEKMELER ---
-tab_gorev, tab_boss, tab_profil, tab_lig = st.tabs([
+tab_gorev, tab_takvim, tab_boss, tab_profil, tab_lig = st.tabs([
     "📝 To-Do & Görev",
+    "📅 Takvim",
     "⚔️ Haftalık Boss",
     "📊 Karakter & Statlar",
     "🏆 Ligler & Klan"
@@ -508,19 +666,27 @@ with tab_gorev:
     # --- BÖLÜM A: KİŞİSEL TO-DO LİSTESİ ---
     st.subheader("📋 Yapılacaklar Listem (To-Do)")
 
-    col_ekle_input, col_ekle_btn = st.columns([4, 1])
+    col_ekle_input, col_ekle_tarih, col_ekle_btn = st.columns([3.5, 1.5, 1])
     with col_ekle_input:
         yeni_gorev = st.text_input(
             "Listeye yeni hedef ekle:",
             placeholder="Örn: 30 dk dambıl çalış, 20 soru matematik çöz...",
             label_visibility="collapsed"
         )
+    with col_ekle_tarih:
+        yeni_gorev_tarih = st.date_input(
+            "Hedef Tarihi",
+            value=bugun_tarih,
+            label_visibility="collapsed",
+            key="todo_tarih_sec"
+        )
     with col_ekle_btn:
         if st.button("➕ Ekle", use_container_width=True) and yeni_gorev.strip():
             kullanici_bilgisi["todos"].append({
                 "id": str(uuid.uuid4())[:8],
                 "metin": yeni_gorev.strip(),
-                "tamamlandi": False
+                "tamamlandi": False,
+                "tarih": yeni_gorev_tarih.isoformat()
             })
             kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
             st.rerun()
@@ -532,12 +698,20 @@ with tab_gorev:
     else:
         for todo in todos:
             c1, c2, c3 = st.columns([5, 2, 1])
+            tarih_etiket = ""
+            if todo.get("tarih"):
+                try:
+                    t_dt = datetime.strptime(todo["tarih"], "%Y-%m-%d").date()
+                    tarih_etiket = " `Bugün`" if t_dt == bugun_tarih else f" `📅 {t_dt.strftime('%d.%m')}`"
+                except ValueError:
+                    pass
+
             with c1:
                 if todo["tamamlandi"]:
-                    st.markdown(f"✅ ~~{todo['metin']}~~")
+                    st.markdown(f"✅ ~~{todo['metin']}~~{tarih_etiket}")
                 else:
                     isaretli = (st.session_state.secili_todo_id == todo["id"])
-                    etiket = f"👉 **{todo['metin']}** *(Seçili)*" if isaretli else f"⬜ {todo['metin']}"
+                    etiket = f"👉 **{todo['metin']}**{tarih_etiket} *(Seçili)*" if isaretli else f"⬜ {todo['metin']}{tarih_etiket}"
                     st.markdown(etiket)
             with c2:
                 if not todo["tamamlandi"]:
@@ -711,6 +885,7 @@ with tab_gorev:
                                 kullanici_bilgisi["foto_hashleri"].insert(0, mevcut_foto_hash)
                                 kullanici_bilgisi["foto_hashleri"] = kullanici_bilgisi["foto_hashleri"][:100]
 
+                                # Takvim ve ısı haritası için son 500 görevi tut
                                 kullanici_bilgisi["gecmis"].insert(0, {
                                     "tarih": datetime.now(TR_SAAT).strftime("%d.%m.%Y %H:%M"),
                                     "gorev": gorev_metni,
@@ -718,7 +893,7 @@ with tab_gorev:
                                     "xp": kazanilan_xp,
                                     "zorluk": zorluk
                                 })
-                                kullanici_bilgisi["gecmis"] = kullanici_bilgisi["gecmis"][:30]
+                                kullanici_bilgisi["gecmis"] = kullanici_bilgisi["gecmis"][:500]
 
                                 if secili_todo_obj:
                                     for t in kullanici_bilgisi["todos"]:
@@ -749,6 +924,79 @@ with tab_gorev:
 
                         except Exception as e:
                             st.error(f"Sunucular şu an çok yoğun, birkaç saniye sonra tekrar dene. (Detay: {e})")
+
+with tab_takvim:
+    gunluk_ozet = gecmis_tarih_ozeti(kullanici_bilgisi.get("gecmis", []))
+
+    st.subheader("🟩 Aktivite Isı Haritası (Son 12 Hafta)")
+    aktif_gun_sayisi = len(gunluk_ozet)
+    toplam_tamamlanan = sum(v["adet"] for v in gunluk_ozet.values())
+
+    tm1, tm2, tm3 = st.columns(3)
+    tm1.metric("📅 Aktif Gün", f"{aktif_gun_sayisi} Gün")
+    tm2.metric("✅ Kayıtlı Görev", f"{toplam_tamamlanan} Görev")
+    tm3.metric("🔥 Mevcut Seri", f"{guncel_streak} Gün")
+
+    st.plotly_chart(isi_haritasi_ciz(gunluk_ozet, bugun_tarih), use_container_width=True)
+    st.divider()
+
+    st.subheader("📆 Aylık Görev & Plan Takvimi")
+    sec_col1, sec_col2 = st.columns([2, 3])
+    with sec_col1:
+        secili_gun = st.date_input("İncelemek veya plan eklemek istediğin günü seç:", value=bugun_tarih, key="takvim_gun_sec")
+    with sec_col2:
+        st.markdown(f"### {TR_AYLAR[secili_gun.month - 1]} {secili_gun.year}")
+        st.caption("🔵 Mavi çerçeve: Bugün • 🟡 Sarı çerçeve: Seçili gün • 🟢 Aktif • 🔥 3+ Görev • 📌 Planlı To-Do")
+
+    st.markdown(
+        aylik_takvim_html(secili_gun.year, secili_gun.month, gunluk_ozet, kullanici_bilgisi["todos"], bugun_tarih, secili_gun),
+        unsafe_allow_html=True
+    )
+
+    st.divider()
+    secili_iso = secili_gun.isoformat()
+    st.subheader(f"📌 {secili_gun.strftime('%d.%m.%Y')} Detayları")
+
+    det_col1, det_col2 = st.columns(2)
+
+    with det_col1:
+        st.markdown("**✅ Bu Gün Tamamlanan Görevler**")
+        gunun_gecmisi = gunluk_ozet.get(secili_iso, {}).get("gorevler", [])
+        if not gunun_gecmisi:
+            st.caption("Bu tarihte tamamlanmış görev kaydı yok.")
+        else:
+            gun_xp = gunluk_ozet[secili_iso]["xp"]
+            st.success(f"Toplam **{len(gunun_gecmisi)} görev** • **+{gun_xp} XP**")
+            for g in gunun_gecmisi:
+                saat = g["tarih"][11:] if len(g["tarih"]) >= 16 else ""
+                st.markdown(f"- `{saat}` **{g['gorev']}** ({STAT_ISIMLERI.get(g['stat'], g['stat'])} • +{g['xp']} XP)")
+
+    with det_col2:
+        st.markdown("**🗓️ Bu Güne Planlı To-Do'lar**")
+        gunun_planlari = [t for t in kullanici_bilgisi["todos"] if t.get("tarih") == secili_iso]
+        if not gunun_planlari:
+            st.caption("Bu güne planlanmış bir hedef yok.")
+        else:
+            for t in gunun_planlari:
+                if t["tamamlandi"]:
+                    st.markdown(f"- ✅ ~~{t['metin']}~~")
+                else:
+                    st.markdown(f"- ⬜ **{t['metin']}**")
+
+        yeni_plan = st.text_input(
+            f"{secili_gun.strftime('%d.%m.%Y')} için yeni hedef ekle:",
+            placeholder="Örn: 50 soru fizik çöz...",
+            key="takvim_yeni_plan"
+        )
+        if st.button("📌 Bu Güne Planla", use_container_width=True) and yeni_plan.strip():
+            kullanici_bilgisi["todos"].append({
+                "id": str(uuid.uuid4())[:8],
+                "metin": yeni_plan.strip(),
+                "tamamlandi": False,
+                "tarih": secili_iso
+            })
+            kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+            st.rerun()
 
 with tab_boss:
     st.subheader(f"⚔️ Haftalık Boss — {aktif_boss['ad']}")
@@ -783,7 +1031,6 @@ with tab_boss:
 
     st.divider()
 
-    # --- CO-OP KLAN BOSS'U ---
     st.subheader("👹 Co-op Klan Boss'u (Ekip Savaşı)")
     if not aktif_klan:
         st.info("Bir klana katıldığında veya kendi klanını kurduğunda arkadaşlarınla birlikte dev **Klan Boss'una** saldırabilirsin! (🏆 Ligler & Klan sekmesine git)")
@@ -816,7 +1063,6 @@ with tab_profil:
     s3.metric("🛡️ VIT (Sağlık)", f"{stats['VIT']} XP")
     s4.metric("⏳ DIS (Disiplin)", f"{stats['DIS']} XP")
 
-    # Rozet Vitrini
     rozetler = boss_verisi.get("rozetler", [])
     if rozetler:
         rozet_sayim = {}
@@ -874,7 +1120,7 @@ with tab_profil:
                     "Zorluk": g["zorluk"],
                     "XP": f"+{g['xp']} XP"
                 }
-                for g in gecmis
+                for g in gecmis[:30]
             ],
             use_container_width=True,
             hide_index=True
