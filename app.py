@@ -1,6 +1,7 @@
 import streamlit as st
 from PIL import Image
 from google import genai
+from supabase import create_client
 import plotly.graph_objects as go
 from datetime import datetime, timedelta, timezone
 import json
@@ -9,11 +10,16 @@ import hashlib
 import time
 import uuid
 
-# --- AYARLAR: GÜVENLİ API KEY VE TÜRKİYE SAATİ ---
-try:
-    SABIT_API_KEY = st.secrets["GEMINI_API_KEY"]
-except Exception:
-    SABIT_API_KEY = ""
+# --- AYARLAR: GÜVENLİ SECRETS OKUMA VE TÜRKİYE SAATİ ---
+def gizli_ayar(anahtar, varsayilan=""):
+    try:
+        return st.secrets[anahtar]
+    except Exception:
+        return varsayilan
+
+SABIT_API_KEY = gizli_ayar("GEMINI_API_KEY", "")
+SUPABASE_URL = gizli_ayar("SUPABASE_URL", "")
+SUPABASE_KEY = gizli_ayar("SUPABASE_KEY", "")
 
 TR_SAAT = timezone(timedelta(hours=3))
 DB_DOSYASI = "kullanicilar.json"
@@ -31,19 +37,23 @@ STAT_ISIMLERI = {
     "DIS": "⏳ DIS (Disiplin)"
 }
 
-# --- 1. VERİTABANI (JSON) VE ŞİFRELEME ---
+# --- 1. VERİTABANI (SUPABASE BULUT + YEREL JSON YEDEK) ---
+@st.cache_resource
+def supabase_baglan():
+    if SUPABASE_URL and SUPABASE_KEY:
+        try:
+            return create_client(SUPABASE_URL, SUPABASE_KEY)
+        except Exception:
+            return None
+    return None
+
+supabase = supabase_baglan()
+
 def sifre_hashle(sifre):
     return hashlib.sha256(sifre.encode()).hexdigest()
 
-def veritabani_yukle():
-    if not os.path.exists(DB_DOSYASI):
-        return {}
-    with open(DB_DOSYASI, "r", encoding="utf-8") as f:
-        return json.load(f)
-
-def veritabani_kaydet(veriler):
-    with open(DB_DOSYASI, "w", encoding="utf-8") as f:
-        json.dump(veriler, f, ensure_ascii=False, indent=4)
+def foto_hashle(dosya_baytlari):
+    return hashlib.sha256(dosya_baytlari).hexdigest()
 
 def kullanici_alanlarini_dogrula(bilgi):
     degisti = False
@@ -53,15 +63,56 @@ def kullanici_alanlarini_dogrula(bilgi):
         "streak": 0,
         "son_gorev_tarihi": None,
         "hakem_kisiligi": "😎 Mizahi / Alaycı Hakem",
-        "gecmis": []
+        "gecmis": [],
+        "foto_hashleri": []
     }
     for anahtar, deger in varsayilanlar.items():
-        if anahtar not in bilgi:
+        if anahtar not in bilgi or bilgi[anahtar] is None:
             bilgi[anahtar] = deger
             degisti = True
     return degisti
 
-# --- 2. RPG HESAPLAMA FONKSİYONLARI ---
+def veritabani_yukle():
+    if supabase is not None:
+        try:
+            yanit = supabase.table("kullanicilar").select("*").execute()
+            veriler = {}
+            for satir in (yanit.data or []):
+                email = satir["email"]
+                bilgi = {k: v for k, v in satir.items() if k != "email"}
+                kullanici_alanlarini_dogrula(bilgi)
+                veriler[email] = bilgi
+            return veriler
+        except Exception as e:
+            st.error(f"Supabase okuma hatası: {e}")
+            return {}
+
+    if not os.path.exists(DB_DOSYASI):
+        return {}
+    with open(DB_DOSYASI, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+def kullanici_kaydet(email, bilgi, tum_kullanicilar):
+    if supabase is not None:
+        kayit = {
+            "email": email,
+            "ad": bilgi["ad"],
+            "sifre": bilgi["sifre"],
+            "xp": bilgi["xp"],
+            "todos": bilgi.get("todos", []),
+            "stats": bilgi.get("stats", {"STR": 0, "INT": 0, "VIT": 0, "DIS": 0}),
+            "streak": bilgi.get("streak", 0),
+            "son_gorev_tarihi": bilgi.get("son_gorev_tarihi"),
+            "hakem_kisiligi": bilgi.get("hakem_kisiligi", "😎 Mizahi / Alaycı Hakem"),
+            "gecmis": bilgi.get("gecmis", []),
+            "foto_hashleri": bilgi.get("foto_hashleri", [])
+        }
+        supabase.table("kullanicilar").upsert(kayit).execute()
+    else:
+        with open(DB_DOSYASI, "w", encoding="utf-8") as f:
+            json.dump(tum_kullanicilar, f, ensure_ascii=False, indent=4)
+
+# --- 2. RPG VE AZALAN VERİM HESAPLAMALARI ---
 def level_hesapla(toplam_xp):
     level = 1
     gereken_xp = 100
@@ -101,7 +152,7 @@ def streak_guncelle(bilgi):
     son_tarih = bilgi.get("son_gorev_tarihi")
 
     if son_tarih == bugun_str:
-        pass  # Bugün zaten seri işlenmiş
+        pass
     elif son_tarih == dun_str:
         bilgi["streak"] = bilgi.get("streak", 0) + 1
     else:
@@ -109,6 +160,21 @@ def streak_guncelle(bilgi):
 
     bilgi["son_gorev_tarihi"] = bugun_str
     return bilgi["streak"]
+
+def bugunku_kolay_sayisi(bilgi):
+    bugun_tr = datetime.now(TR_SAAT).strftime("%d.%m.%Y")
+    sayac = 0
+    for g in bilgi.get("gecmis", []):
+        if g.get("tarih", "").startswith(bugun_tr) and g.get("zorluk") == "KOLAY":
+            sayac += 1
+    return sayac
+
+def kolay_taban_xp_hesapla(bugunku_adet):
+    # 1. kolay: 20, 2.: 15, 3.: 10, 4.: 5, 5. ve sonrası: 2 XP
+    tablo = [20, 15, 10, 5]
+    if bugunku_adet < len(tablo):
+        return tablo[bugunku_adet]
+    return 2
 
 def unvan_hesapla(stats):
     toplam = sum(stats.values())
@@ -118,7 +184,6 @@ def unvan_hesapla(stats):
     en_yuksek = max(stats.values())
     en_dusuk = min(stats.values())
 
-    # 4 stat da kasılıp dengede tutulursa gizli unvan açılır
     if en_dusuk > 0 and (en_yuksek / en_dusuk) <= 1.4 and toplam >= 200:
         return "👑 Gölge Hükümdar"
 
@@ -173,10 +238,15 @@ if st.session_state.aktif_kullanici is None:
     st.title("🔐 XPLens'e Hoş Geldin")
     st.write("Görevlerini yapay zekaya kanıtla, RPG statlarını geliştir, serini koru ve sıralamada zirveye çık!")
 
+    if supabase is not None:
+        st.caption("☁️ Bulut veritabanı aktif — verilerin kalıcı olarak korunuyor.")
+    else:
+        st.caption("💾 Yerel mod aktif (Supabase Secrets ayarlanmamış).")
+
     sekme_giris, sekme_kayit = st.tabs(["Giriş Yap", "Kayıt Ol"])
 
     with sekme_giris:
-        giris_email = st.text_input("Gmail / E-posta Adresi", key="giris_email")
+        giris_email = st.text_input("Gmail / E-posta Adresi", key="giris_email").strip().lower()
         giris_sifre = st.text_input("Şifre", type="password", key="giris_sifre")
 
         if st.button("Giriş Yap"):
@@ -187,8 +257,8 @@ if st.session_state.aktif_kullanici is None:
                 st.error("E-posta veya şifre hatalı!")
 
     with sekme_kayit:
-        kayit_ad = st.text_input("Kullanıcı Adın (Örn: Said)", key="kayit_ad")
-        kayit_email = st.text_input("Gmail / E-posta Adresi", key="kayit_email")
+        kayit_ad = st.text_input("Kullanıcı Adın (Örn: Said)", key="kayit_ad").strip()
+        kayit_email = st.text_input("Gmail / E-posta Adresi", key="kayit_email").strip().lower()
         kayit_sifre = st.text_input("Şifre Belirle", type="password", key="kayit_sifre")
 
         if st.button("Kayıt Ol"):
@@ -199,7 +269,7 @@ if st.session_state.aktif_kullanici is None:
             elif kayit_email in kullanicilar:
                 st.error("Bu e-posta adresi zaten kayıtlı!")
             else:
-                kullanicilar[kayit_email] = {
+                yeni_hesap = {
                     "ad": kayit_ad,
                     "sifre": sifre_hashle(kayit_sifre),
                     "xp": 0,
@@ -208,33 +278,40 @@ if st.session_state.aktif_kullanici is None:
                     "streak": 0,
                     "son_gorev_tarihi": None,
                     "hakem_kisiligi": "😎 Mizahi / Alaycı Hakem",
-                    "gecmis": []
+                    "gecmis": [],
+                    "foto_hashleri": []
                 }
-                veritabani_kaydet(kullanicilar)
+                kullanicilar[kayit_email] = yeni_hesap
+                kullanici_kaydet(kayit_email, yeni_hesap, kullanicilar)
                 st.success("Hesabın oluşturuldu! Şimdi 'Giriş Yap' sekmesinden giriş yapabilirsin.")
 
     st.stop()
 
 # --- 5. ANA UYGULAMA ---
 aktif_email = st.session_state.aktif_kullanici
-kullanici_bilgisi = kullanicilar[aktif_email]
+if aktif_email not in kullanicilar:
+    st.session_state.aktif_kullanici = None
+    st.rerun()
 
+kullanici_bilgisi = kullanicilar[aktif_email]
 if kullanici_alanlarini_dogrula(kullanici_bilgisi):
-    veritabani_kaydet(kullanicilar)
+    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
 
 mevcut_xp = kullanici_bilgisi["xp"]
 level, kalan_xp, gereken_xp = level_hesapla(mevcut_xp)
 guncel_streak = aktif_streak_getir(kullanici_bilgisi)
 carpan = streak_carpani(guncel_streak)
 unvan = unvan_hesapla(kullanici_bilgisi["stats"])
+bugunku_kolay = bugunku_kolay_sayisi(kullanici_bilgisi)
+siradaki_kolay_xp = kolay_taban_xp_hesapla(bugunku_kolay)
 
 with st.sidebar:
     st.subheader(f"👤 {kullanici_bilgisi['ad']}")
     st.caption(f"**{unvan}**")
     st.caption(f"📧 {aktif_email}")
+    st.caption("☁️ Bulut DB: Bağlı" if supabase else "💾 Yerel JSON Modu")
     st.divider()
 
-    # Hakem kişiliği seçimi
     kisilik_listesi = list(HAKEM_KISILIKLERI.keys())
     mevcut_kisilik = kullanici_bilgisi.get("hakem_kisiligi", kisilik_listesi[0])
     if mevcut_kisilik not in kisilik_listesi:
@@ -247,7 +324,7 @@ with st.sidebar:
     )
     if secilen_kisilik != kullanici_bilgisi["hakem_kisiligi"]:
         kullanici_bilgisi["hakem_kisiligi"] = secilen_kisilik
-        veritabani_kaydet(kullanicilar)
+        kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
 
     st.divider()
 
@@ -294,15 +371,15 @@ with tab_gorev:
         )
     with col_ekle_btn:
         if st.button("➕ Ekle", use_container_width=True) and yeni_gorev.strip():
-            kullanicilar[aktif_email]["todos"].append({
+            kullanici_bilgisi["todos"].append({
                 "id": str(uuid.uuid4())[:8],
                 "metin": yeni_gorev.strip(),
                 "tamamlandi": False
             })
-            veritabani_kaydet(kullanicilar)
+            kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
             st.rerun()
 
-    todos = kullanicilar[aktif_email]["todos"]
+    todos = kullanici_bilgisi["todos"]
 
     if not todos:
         st.info("Listen şu an boş. Yukarıdan günlük hedeflerini ekleyebilir veya aşağıdan doğrudan anlık görev kanıtlayabilirsin.")
@@ -323,10 +400,10 @@ with tab_gorev:
                         st.rerun()
             with c3:
                 if st.button("🗑️", key=f"sil_{todo['id']}", help="Görevi sil"):
-                    kullanicilar[aktif_email]["todos"] = [t for t in todos if t["id"] != todo["id"]]
+                    kullanici_bilgisi["todos"] = [t for t in todos if t["id"] != todo["id"]]
                     if st.session_state.secili_todo_id == todo["id"]:
                         st.session_state.secili_todo_id = None
-                    veritabani_kaydet(kullanicilar)
+                    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
                     st.rerun()
 
     st.divider()
@@ -334,8 +411,8 @@ with tab_gorev:
     # --- BÖLÜM B: KAMERA VE YAPAY ZEKA DOĞRULAMA ---
     st.subheader("📸 Görevi Kanıtla")
     st.caption(
-        f"💡 **Taban XP:** Kolay 20 | Orta 50 | Zor 100 XP • "
-        f"**Aktif Seri Çarpanın:** `{carpan}x` • **Hakem:** {secilen_kisilik}"
+        f"💡 **Taban XP:** Sıradaki Kolay **{siradaki_kolay_xp} XP** (Bugün {bugunku_kolay} kolay yapıldı) | "
+        f"Orta **50 XP** | Zor **100 XP** • **Seri Çarpanı:** `{carpan}x`"
     )
 
     secili_todo_obj = next(
@@ -369,122 +446,142 @@ with tab_gorev:
             if not api_key:
                 st.error("API Key bulunamadı! Streamlit ayarlarından Secrets kısmını kontrol et.")
             else:
-                with st.spinner("Gemini fotoğrafı, zorluğu ve RPG statını analiz ediyor..."):
-                    try:
-                        img = Image.open(kanit_dosyasi)
-                        client = genai.Client(api_key=api_key)
-                        kisilik_talimati = HAKEM_KISILIKLERI[secilen_kisilik]
+                foto_bayt = kanit_dosyasi.getvalue()
+                mevcut_foto_hash = foto_hashle(foto_bayt)
 
-                        prompt = f"""
-                        Sen oyunlaştırılmış bir görev takip uygulamasının (XPLens) hakemisin.
-                        Kişiliğin ve üslubun: {kisilik_talimati}
-                        Kullanıcı şu görevi yaptığını iddia ediyor: "{gorev_metni}"
-
-                        Fotoğrafı dikkatlice incele:
-                        1. Fotoğraf doğrudan başka bir telefon/bilgisayar ekranından çekilmiş bariz bir sahte fotoğraf ise RED ver.
-                        2. Fotoğraftaki nesne, ortam veya durum bu görevin yapıldığına dair mantıklı bir kanıt içeriyor mu?
-                        3. Eğer kanıt geçerliyse zorluk derecesini belirle:
-                           - KOLAY (20 XP): Su içmek, meyve yemek, masa başına oturmak gibi basit eylemler.
-                           - ORTA (50 XP): Kitap okumak, oda/yatak toplamak, yürüyüş yapmak, hafif egzersiz gibi orta düzey eylemler.
-                           - ZOR (100 XP): Dambıl/spor salonu antrenmanı, sayfalarca test/kod çözmek, büyük temizlik veya yüksek efor gerektiren işler.
-                        4. Eğer kanıt geçerliyse görevin geliştirdiği ana RPG statını seç:
-                           - STR: Spor, antrenman, ağırlık, koşu, fiziksel güç gerektiren işler.
-                           - INT: Ders çalışma, kitap okuma, kodlama, satranç, dil pratiği, zihinsel işler.
-                           - VIT: Su içme, sağlıklı yemek/protein, uyku, kişisel bakım.
-                           - DIS: Oda toplama, temizlik, rutin işler, düzen ve özdisiplin görevleri.
-
-                        Cevabını tam olarak şu 4 satırlık formatta ver:
-                        DURUM: [ONAY veya RED]
-                        ZORLUK: [ONAY ise KOLAY, ORTA veya ZOR yaz. RED ise YOK yaz]
-                        STAT: [ONAY ise sadece STR, INT, VIT veya DIS yaz. RED ise YOK yaz]
-                        ACIKLAMA: [Seçilen hakem kişiliğine uygun Türkçe 1-2 cümlelik yorum]
-                        """
-
-                        aktif_modeller = []
+                if mevcut_foto_hash in kullanici_bilgisi["foto_hashleri"]:
+                    st.error("🚨 Hile Koruması: Bu fotoğrafı daha önce kanıt olarak kullandın! Lütfen yeni bir fotoğraf çek.")
+                else:
+                    with st.spinner("Gemini fotoğrafı, zorluğu ve RPG statını analiz ediyor..."):
                         try:
-                            for m in client.models.list():
-                                ad = m.name.replace("models/", "")
-                                if "gemini" in ad and "flash" in ad and "tts" not in ad and "image" not in ad:
-                                    aktif_modeller.append(ad)
-                        except Exception:
-                            pass
+                            img = Image.open(kanit_dosyasi)
+                            client = genai.Client(api_key=api_key)
+                            kisilik_talimati = HAKEM_KISILIKLERI[secilen_kisilik]
 
-                        for yedek in ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-flash-lite"]:
-                            if yedek not in aktif_modeller:
-                                aktif_modeller.append(yedek)
+                            kolay_uyari_notu = ""
+                            if bugunku_kolay > 0:
+                                kolay_uyari_notu = (
+                                    f"ÖNEMLİ EK BİLGİ: Kullanıcı bugün şu ana kadar {bugunku_kolay} adet KOLAY görev tamamladı. "
+                                    f"Eğer bu görev de KOLAY çıkarsa, azalan verim kuralı gereği taban XP düşerek {siradaki_kolay_xp} XP olacak. "
+                                    f"Görev KOLAY ise yorumunda hakem kişiliğine uygun şekilde buna mutlaka değin "
+                                    f"(örneğin 'Yine mi kolay görev? Bugün {bugunku_kolay + 1}. kolay görevin, artık {siradaki_kolay_xp} XP ile idare edeceksin, biraz zorla kendini!' gibi)."
+                                )
 
-                        response = None
-                        son_hata = None
+                            prompt = f"""
+                            Sen oyunlaştırılmış bir görev takip uygulamasının (XPLens) hakemisin.
+                            Kişiliğin ve üslubun: {kisilik_talimati}
+                            Kullanıcı şu görevi yaptığını iddia ediyor: "{gorev_metni}"
+                            {kolay_uyari_notu}
 
-                        for model_adi in aktif_modeller:
-                            for deneme in range(2):
-                                try:
-                                    response = client.models.generate_content(
-                                        model=model_adi,
-                                        contents=[img, prompt]
-                                    )
-                                    break
-                                except Exception as model_hatasi:
-                                    son_hata = model_hatasi
-                                    if "503" in str(model_hatasi):
-                                        time.sleep(2)
-                                    else:
+                            Fotoğrafı dikkatlice incele:
+                            1. Fotoğraf doğrudan başka bir telefon/bilgisayar ekranından çekilmiş bariz bir sahte fotoğraf ise RED ver.
+                            2. Fotoğraftaki nesne, ortam veya durum bu görevin yapıldığına dair mantıklı bir kanıt içeriyor mu?
+                            3. Eğer kanıt geçerliyse zorluk derecesini belirle:
+                               - KOLAY: Su içmek, meyve yemek, masa başına oturmak gibi basit eylemler.
+                               - ORTA: Kitap okumak, oda/yatak toplamak, yürüyüş yapmak, hafif egzersiz gibi orta düzey eylemler.
+                               - ZOR: Dambıl/spor salonu antrenmanı, sayfalarca test/kod çözmek, büyük temizlik veya yüksek efor gerektiren işler.
+                            4. Eğer kanıt geçerliyse görevin geliştirdiği ana RPG statını seç:
+                               - STR: Spor, antrenman, ağırlık, koşu, fiziksel güç gerektiren işler.
+                               - INT: Ders çalışma, kitap okuma, kodlama, satranç, dil pratiği, zihinsel işler.
+                               - VIT: Su içme, sağlıklı yemek/protein, uyku, kişisel bakım.
+                               - DIS: Oda toplama, temizlik, rutin işler, düzen ve özdisiplin görevleri.
+
+                            Cevabını tam olarak şu 4 satırlık formatta ver:
+                            DURUM: [ONAY veya RED]
+                            ZORLUK: [ONAY ise KOLAY, ORTA veya ZOR yaz. RED ise YOK yaz]
+                            STAT: [ONAY ise sadece STR, INT, VIT veya DIS yaz. RED ise YOK yaz]
+                            ACIKLAMA: [Seçilen hakem kişiliğine uygun Türkçe 1-2 cümlelik yorum]
+                            """
+
+                            aktif_modeller = []
+                            try:
+                                for m in client.models.list():
+                                    ad = m.name.replace("models/", "")
+                                    if "gemini" in ad and "flash" in ad and "tts" not in ad and "image" not in ad:
+                                        aktif_modeller.append(ad)
+                            except Exception:
+                                pass
+
+                            for yedek in ["gemini-3.8-flash", "gemini-3.8-flash-lite", "gemini-2.5-flash-lite"]:
+                                if yedek not in aktif_modeller:
+                                    aktif_modeller.append(yedek)
+
+                            response = None
+                            son_hata = None
+
+                            for model_adi in aktif_modeller:
+                                for deneme in range(2):
+                                    try:
+                                        response = client.models.generate_content(
+                                            model=model_adi,
+                                            contents=[img, prompt]
+                                        )
                                         break
-                            if response is not None:
-                                break
+                                    except Exception as model_hatasi:
+                                        son_hata = model_hatasi
+                                        if "503" in str(model_hatasi):
+                                            time.sleep(2)
+                                        else:
+                                            break
+                                if response is not None:
+                                    break
 
-                        if response is None:
-                            raise son_hata
+                            if response is None:
+                                raise son_hata
 
-                        durum, zorluk, stat, aciklama = cevabi_ayristir(response.text.strip())
+                            durum, zorluk, stat, aciklama = cevabi_ayristir(response.text.strip())
 
-                        if durum == "ONAY":
-                            if zorluk == "KOLAY":
-                                taban_xp, zorluk_etiketi = 20, "KOLAY 🟢"
-                            elif zorluk == "ZOR":
-                                taban_xp, zorluk_etiketi = 100, "ZOR 🔴"
+                            if durum == "ONAY":
+                                if zorluk == "KOLAY":
+                                    taban_xp = siradaki_kolay_xp
+                                    zorluk_etiketi = f"KOLAY 🟢 (Günün {bugunku_kolay + 1}. kolayı)"
+                                elif zorluk == "ZOR":
+                                    taban_xp, zorluk_etiketi = 100, "ZOR 🔴"
+                                else:
+                                    taban_xp, zorluk_etiketi = 50, "ORTA 🟡"
+
+                                yeni_streak = streak_guncelle(kullanici_bilgisi)
+                                guncel_carpan = streak_carpani(yeni_streak)
+                                kazanilan_xp = round(taban_xp * guncel_carpan)
+
+                                kullanici_bilgisi["xp"] += kazanilan_xp
+                                kullanici_bilgisi["stats"][stat] += kazanilan_xp
+
+                                kullanici_bilgisi["foto_hashleri"].insert(0, mevcut_foto_hash)
+                                kullanici_bilgisi["foto_hashleri"] = kullanici_bilgisi["foto_hashleri"][:100]
+
+                                kullanici_bilgisi["gecmis"].insert(0, {
+                                    "tarih": datetime.now(TR_SAAT).strftime("%d.%m.%Y %H:%M"),
+                                    "gorev": gorev_metni,
+                                    "stat": stat,
+                                    "xp": kazanilan_xp,
+                                    "zorluk": zorluk
+                                })
+                                kullanici_bilgisi["gecmis"] = kullanici_bilgisi["gecmis"][:30]
+
+                                if secili_todo_obj:
+                                    for t in kullanici_bilgisi["todos"]:
+                                        if t["id"] == secili_todo_obj["id"]:
+                                            t["tamamlandi"] = True
+                                    st.session_state.secili_todo_id = None
+
+                                kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+
+                                carpan_notu = f" ({guncel_carpan}x Seri Bonusu!)" if guncel_carpan > 1.0 else ""
+                                st.success(
+                                    f"✅ Görev Onaylandı! | **{zorluk_etiketi}** | **{STAT_ISIMLERI[stat]}** | "
+                                    f"**+{kazanilan_xp} XP**{carpan_notu}\n\n"
+                                    f"**Hakem ({secilen_kisilik}):** {aciklama}"
+                                )
+                                st.balloons()
+
+                                if st.button("Profili ve Tabloyu Güncelle"):
+                                    st.rerun()
                             else:
-                                taban_xp, zorluk_etiketi = 50, "ORTA 🟡"
+                                st.error(f"❌ Kanıt Yetersiz Bulundu!\n\n**Hakem ({secilen_kisilik}):** {aciklama}")
 
-                            yeni_streak = streak_guncelle(kullanicilar[aktif_email])
-                            guncel_carpan = streak_carpani(yeni_streak)
-                            kazanilan_xp = round(taban_xp * guncel_carpan)
-
-                            kullanicilar[aktif_email]["xp"] += kazanilan_xp
-                            kullanicilar[aktif_email]["stats"][stat] += kazanilan_xp
-
-                            # Son 20 görevi geçmişe kaydet
-                            kullanicilar[aktif_email]["gecmis"].insert(0, {
-                                "tarih": datetime.now(TR_SAAT).strftime("%d.%m.%Y %H:%M"),
-                                "gorev": gorev_metni,
-                                "stat": stat,
-                                "xp": kazanilan_xp,
-                                "zorluk": zorluk
-                            })
-                            kullanicilar[aktif_email]["gecmis"] = kullanicilar[aktif_email]["gecmis"][:20]
-
-                            if secili_todo_obj:
-                                for t in kullanicilar[aktif_email]["todos"]:
-                                    if t["id"] == secili_todo_obj["id"]:
-                                        t["tamamlandi"] = True
-                                st.session_state.secili_todo_id = None
-
-                            veritabani_kaydet(kullanicilar)
-
-                            carpan_notu = f" ({guncel_carpan}x Seri Bonusu!)" if guncel_carpan > 1.0 else ""
-                            st.success(
-                                f"✅ Görev Onaylandı! | **{zorluk_etiketi}** | **{STAT_ISIMLERI[stat]}** | "
-                                f"**+{kazanilan_xp} XP**{carpan_notu}\n\n"
-                                f"**Hakem ({secilen_kisilik}):** {aciklama}"
-                            )
-                            st.balloons()
-                            if st.button("Profili ve Tabloyu Güncelle"):
-                                st.rerun()
-                        else:
-                            st.error(f"❌ Kanıt Yetersiz Bulundu!\n\n**Hakem ({secilen_kisilik}):** {aciklama}")
-
-                    except Exception as e:
-                        st.error(f"Sunucular şu an çok yoğun, birkaç saniye sonra tekrar dene. (Detay: {e})")
+                        except Exception as e:
+                            st.error(f"Sunucular şu an çok yoğun, birkaç saniye sonra tekrar dene. (Detay: {e})")
 
 with tab_profil:
     st.subheader(f"📊 {kullanici_bilgisi['ad']} — {unvan}")
@@ -496,7 +593,6 @@ with tab_profil:
     s3.metric("🛡️ VIT (Sağlık)", f"{stats['VIT']} XP")
     s4.metric("⏳ DIS (Disiplin)", f"{stats['DIS']} XP")
 
-    # Plotly Radar Grafiği
     kategoriler = ["STR (Güç)", "INT (Zeka)", "VIT (Sağlık)", "DIS (Disiplin)", "STR (Güç)"]
     degerler = [stats["STR"], stats["INT"], stats["VIT"], stats["DIS"], stats["STR"]]
     maks_deger = max(max(degerler), 100)
@@ -527,6 +623,7 @@ with tab_profil:
 
     st.caption(
         "🔥 **Seri Çarpanları:** 3 Gün = `1.1x` • 7 Gün = `1.2x` • 14 Gün = `1.35x` • 30 Gün = `1.5x` XP  \n"
+        "📉 **Azalan Kolay XP:** Gün içi kolay görevler sırasıyla `20 → 15 → 10 → 5 → 2 XP` verir.  \n"
         "👑 **Gizli Unvan İpucu:** Tüm 4 statı dengede tutup toplam 200+ XP'ye ulaşırsan **Gölge Hükümdar** unvanı açılır."
     )
 
