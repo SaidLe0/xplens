@@ -1,14 +1,17 @@
 import streamlit as st
 import streamlit.components.v1 as components
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 from google import genai
 from supabase import create_client
 import plotly.graph_objects as go
 from datetime import datetime, date, timedelta, timezone
 from urllib.parse import urlparse
 import calendar
+import io
 import json
 import os
+import re
+import hmac
 import hashlib
 import time
 import uuid
@@ -30,6 +33,9 @@ TR_SAAT = timezone(timedelta(hours=3))
 DB_DOSYASI = "kullanicilar.json"
 KLAN_DOSYASI = "klanlar.json"
 DUELLO_DOSYASI = "duellolar.json"
+
+# Liderlik tablosu ve sosyal ekranlar için hafif sorgu sütunları (sifre/todos/gecmis/foto_hashleri hariç)
+OZET_SUTUNLAR = "email,ad,xp,stats,streak,son_gorev_tarihi,klan_kodu,boss_verisi,altin,envanter,sosyal_veri"
 
 TR_AYLAR = [
     "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
@@ -136,7 +142,53 @@ KOZMETIK_IKONLAR = {
     "👑": {"ad": "👑 Altın Taç", "fiyat": 200}
 }
 
-# --- 1. VERİTABANI (SUPABASE BULUT + YEREL JSON YEDEK) ---
+# --- 1. GÜVENLİK (TUZLU PBKDF2) VE FOTOĞRAF OPTİMİZASYONU ---
+def sifre_hashle(sifre):
+    tuz = os.urandom(16)
+    iterasyon = 150000
+    ozet = hashlib.pbkdf2_hmac("sha256", sifre.encode("utf-8"), tuz, iterasyon)
+    return f"pbkdf2${iterasyon}${tuz.hex()}${ozet.hex()}"
+
+def sifre_dogrula(girilen_sifre, kayitli_hash):
+    """Hem yeni tuzlu PBKDF2 hem eski SHA-256 şifreleri doğrular; eski ise yükseltme sinyali döner."""
+    if not kayitli_hash:
+        return False, False
+
+    if kayitli_hash.startswith("pbkdf2$"):
+        try:
+            _, iter_str, tuz_hex, ozet_hex = kayitli_hash.split("$")
+            hesaplanan = hashlib.pbkdf2_hmac(
+                "sha256",
+                girilen_sifre.encode("utf-8"),
+                bytes.fromhex(tuz_hex),
+                int(iter_str)
+            ).hex()
+            return hmac.compare_digest(hesaplanan, ozet_hex), False
+        except Exception:
+            return False, False
+
+    # Eski SHA-256 hesaplar için geriye dönük uyumluluk
+    eski_ozet = hashlib.sha256(girilen_sifre.encode("utf-8")).hexdigest()
+    dogru_mu = hmac.compare_digest(eski_ozet, kayitli_hash)
+    return dogru_mu, dogru_mu
+
+def foto_hashle(dosya_baytlari):
+    return hashlib.sha256(dosya_baytlari).hexdigest()
+
+def foto_sikistir(dosya_baytlari, maks_boyut=1024, kalite=82):
+    """Fotoğrafı EXIF yönünü koruyarak bellekte 1024px JPEG'e sıkıştırır (2-3x hızlı API)."""
+    ham_img = Image.open(io.BytesIO(dosya_baytlari))
+    ham_img = ImageOps.exif_transpose(ham_img)
+    if ham_img.mode != "RGB":
+        ham_img = ham_img.convert("RGB")
+    resampling = getattr(Image, "Resampling", Image).LANCZOS
+    ham_img.thumbnail((maks_boyut, maks_boyut), resampling)
+    tampon = io.BytesIO()
+    ham_img.save(tampon, format="JPEG", quality=kalite, optimize=True)
+    tampon.seek(0)
+    return Image.open(tampon)
+
+# --- 2. VERİTABANI (HAFİF SUPABASE SORGULARI + YEREL JSON YEDEK) ---
 @st.cache_resource
 def supabase_baglan(url, key):
     if url and key:
@@ -149,12 +201,6 @@ def supabase_baglan(url, key):
     return None
 
 supabase = supabase_baglan(SUPABASE_URL, SUPABASE_KEY)
-
-def sifre_hashle(sifre):
-    return hashlib.sha256(sifre.encode()).hexdigest()
-
-def foto_hashle(dosya_baytlari):
-    return hashlib.sha256(dosya_baytlari).hexdigest()
 
 def hafta_anahtari():
     return datetime.now(TR_SAAT).strftime("%G-W%V")
@@ -272,10 +318,95 @@ def kullanici_alanlarini_dogrula(bilgi):
         degisti = True
     return degisti
 
+def yerel_db_yukle():
+    if not os.path.exists(DB_DOSYASI):
+        return {}
+    with open(DB_DOSYASI, "r", encoding="utf-8") as f:
+        veriler = json.load(f)
+        for b in veriler.values():
+            kullanici_alanlarini_dogrula(b)
+        return veriler
+
+def yerel_db_kaydet(veriler):
+    with open(DB_DOSYASI, "w", encoding="utf-8") as f:
+        json.dump(veriler, f, ensure_ascii=False, indent=4)
+
+def kullanici_tek_getir(email):
+    """Sadece giriş yapan veya istenen tek oyuncunun tam satırını çeker."""
+    if supabase is not None:
+        try:
+            yanit = supabase.table("kullanicilar").select("*").eq("email", email).limit(1).execute()
+            if yanit.data:
+                satir = yanit.data[0]
+                bilgi = {k: v for k, v in satir.items() if k != "email"}
+                kullanici_alanlarini_dogrula(bilgi)
+                return bilgi
+            return None
+        except Exception as e:
+            st.error(f"Supabase okuma hatası: {e}")
+            return None
+
+    veriler = yerel_db_yukle()
+    return veriler.get(email)
+
+def ozet_kullanicilari_yukle():
+    """Liderlik tablosu, klan ve düello için şifre ve geçmiş olmadan hafif özet çeker."""
+    if supabase is not None:
+        try:
+            yanit = supabase.table("kullanicilar").select(OZET_SUTUNLAR).execute()
+            veriler = {}
+            for satir in (yanit.data or []):
+                email = satir["email"]
+                bilgi = {k: v for k, v in satir.items() if k != "email"}
+                kullanici_alanlarini_dogrula(bilgi)
+                veriler[email] = bilgi
+            return veriler
+        except Exception as e:
+            st.error(f"Supabase özet okuma hatası: {e}")
+            return {}
+
+    return yerel_db_yukle()
+
+def kullanici_kaydet(email, bilgi):
+    """Aktif kullanıcının tüm alanlarını kaydeder."""
+    if supabase is not None:
+        kayit = {
+            "email": email,
+            "ad": bilgi["ad"],
+            "sifre": bilgi["sifre"],
+            "xp": bilgi["xp"],
+            "todos": bilgi.get("todos", []),
+            "stats": bilgi.get("stats", {"STR": 0, "INT": 0, "VIT": 0, "DIS": 0}),
+            "streak": bilgi.get("streak", 0),
+            "son_gorev_tarihi": bilgi.get("son_gorev_tarihi"),
+            "hakem_kisiligi": bilgi.get("hakem_kisiligi", "😎 Mizahi / Alaycı Hakem"),
+            "gecmis": bilgi.get("gecmis", []),
+            "foto_hashleri": bilgi.get("foto_hashleri", []),
+            "klan_kodu": bilgi.get("klan_kodu"),
+            "boss_verisi": bilgi.get("boss_verisi", {}),
+            "altin": bilgi.get("altin", 0),
+            "envanter": bilgi.get("envanter", {}),
+            "sosyal_veri": bilgi.get("sosyal_veri", {})
+        }
+        supabase.table("kullanicilar").upsert(kayit).execute()
+    else:
+        tum = yerel_db_yukle()
+        tum[email] = bilgi
+        yerel_db_kaydet(tum)
+
+def kullanici_alan_guncelle(email, guncel_alanlar):
+    """Başka bir oyuncunun (veya sadece belirli sütunların) verisini diğer alanları ezmeden günceller."""
+    if supabase is not None:
+        supabase.table("kullanicilar").update(guncel_alanlar).eq("email", email).execute()
+    else:
+        tum = yerel_db_yukle()
+        if email in tum:
+            tum[email].update(guncel_alanlar)
+            yerel_db_kaydet(tum)
+
 def tekrarlayan_gorevleri_guncelle(bilgi, bugun):
-    """Her gün / hafta içi / haftada 3 gün rutinlerini yeni günde otomatik sıfırlar."""
     bugun_iso = bugun.isoformat()
-    haftanin_gunu = bugun.weekday()  # 0=Pzt ... 6=Paz
+    haftanin_gunu = bugun.weekday()
     degisti = False
 
     for todo in bilgi.get("todos", []):
@@ -299,54 +430,6 @@ def tekrarlayan_gorevleri_guncelle(bilgi, bugun):
                 degisti = True
 
     return degisti
-
-def veritabani_yukle():
-    if supabase is not None:
-        try:
-            yanit = supabase.table("kullanicilar").select("*").execute()
-            veriler = {}
-            for satir in (yanit.data or []):
-                email = satir["email"]
-                bilgi = {k: v for k, v in satir.items() if k != "email"}
-                kullanici_alanlarini_dogrula(bilgi)
-                veriler[email] = bilgi
-            return veriler
-        except Exception as e:
-            st.error(f"Supabase okuma hatası: {e}")
-            return {}
-
-    if not os.path.exists(DB_DOSYASI):
-        return {}
-    with open(DB_DOSYASI, "r", encoding="utf-8") as f:
-        veriler = json.load(f)
-        for b in veriler.values():
-            kullanici_alanlarini_dogrula(b)
-        return veriler
-
-def kullanici_kaydet(email, bilgi, tum_kullanicilar):
-    if supabase is not None:
-        kayit = {
-            "email": email,
-            "ad": bilgi["ad"],
-            "sifre": bilgi["sifre"],
-            "xp": bilgi["xp"],
-            "todos": bilgi.get("todos", []),
-            "stats": bilgi.get("stats", {"STR": 0, "INT": 0, "VIT": 0, "DIS": 0}),
-            "streak": bilgi.get("streak", 0),
-            "son_gorev_tarihi": bilgi.get("son_gorev_tarihi"),
-            "hakem_kisiligi": bilgi.get("hakem_kisiligi", "😎 Mizahi / Alaycı Hakem"),
-            "gecmis": bilgi.get("gecmis", []),
-            "foto_hashleri": bilgi.get("foto_hashleri", []),
-            "klan_kodu": bilgi.get("klan_kodu"),
-            "boss_verisi": bilgi.get("boss_verisi", {}),
-            "altin": bilgi.get("altin", 0),
-            "envanter": bilgi.get("envanter", {}),
-            "sosyal_veri": bilgi.get("sosyal_veri", {})
-        }
-        supabase.table("kullanicilar").upsert(kayit).execute()
-    else:
-        with open(DB_DOSYASI, "w", encoding="utf-8") as f:
-            json.dump(tum_kullanicilar, f, ensure_ascii=False, indent=4)
 
 def klanlari_yukle():
     if supabase is not None:
@@ -429,7 +512,7 @@ def yeni_klan_kodu_uret(mevcut_klanlar):
             return kod
     return "XPL-" + str(uuid.uuid4())[:4].upper()
 
-# --- 2. RPG, KOMBO, SERİ DONDURUCU, TAKVİM VE DÜELLO HESAPLAMALARI ---
+# --- 3. RPG, KOMBO, SERİ DONDURUCU, TAKVİM VE DÜELLO HESAPLAMALARI ---
 def gorunen_ad(bilgi):
     ikon = bilgi.get("envanter", {}).get("aktif_ikon", "")
     return f"{ikon} {bilgi['ad']}" if ikon else bilgi["ad"]
@@ -523,7 +606,7 @@ def duello_skor_getir(bilgi, hedef_stat):
         return bilgi.get("xp", 0)
     return bilgi.get("stats", {}).get(hedef_stat, 0)
 
-def biten_duellolari_sonuclandir(duellolar, kullanicilar, klanlar):
+def biten_duellolari_sonuclandir(duellolar, kullanicilar_ozet, klanlar):
     simdi = datetime.now(TR_SAAT)
     degisenler = []
 
@@ -539,12 +622,12 @@ def biten_duellolari_sonuclandir(duellolar, kullanicilar, klanlar):
 
         if simdi >= bitis:
             e1, e2 = d["meydan_okuyan"], d["rakip"]
-            if e1 not in kullanicilar or e2 not in kullanicilar:
+            if e1 not in kullanicilar_ozet or e2 not in kullanicilar_ozet:
                 d["durum"] = "BITTI"
                 duello_kaydet(d, duellolar)
                 continue
 
-            u1, u2 = kullanicilar[e1], kullanicilar[e2]
+            u1, u2 = kullanicilar_ozet[e1], kullanicilar_ozet[e2]
             stat = d.get("hedef_stat", "GENEL")
             fark1 = max(0, duello_skor_getir(u1, stat) - d.get("baslangic_skor_1", 0))
             fark2 = max(0, duello_skor_getir(u2, stat) - d.get("baslangic_skor_2", 0))
@@ -570,8 +653,9 @@ def biten_duellolari_sonuclandir(duellolar, kullanicilar, klanlar):
                 u2["altin"] = u2.get("altin", 0) + yari
                 mesaj = f"🤝 **{gorunen_ad(u1)}** ve **{gorunen_ad(u2)}** arasındaki 1v1 Düello berabere ({fark1}-{fark2}) bitti! (+{yari} Altın)"
 
-            kullanici_kaydet(e1, u1, kullanicilar)
-            kullanici_kaydet(e2, u2, kullanicilar)
+            # Sadece altin ve sosyal_veri sütunlarını güvenle güncelle (diğer alanlar ezilmez)
+            kullanici_alan_guncelle(e1, {"altin": u1["altin"], "sosyal_veri": u1["sosyal_veri"]})
+            kullanici_alan_guncelle(e2, {"altin": u2["altin"], "sosyal_veri": u2["sosyal_veri"]})
             duello_kaydet(d, duellolar)
             if d.get("klan_kodu"):
                 klan_akisi_ekle(d["klan_kodu"], mesaj, klanlar)
@@ -579,8 +663,152 @@ def biten_duellolari_sonuclandir(duellolar, kullanicilar, klanlar):
 
     return degisenler
 
+# --- 4. PAYLAŞILABİLİR PNG RPG PROFİL KARTI ---
+def kart_metin_temizle(metin):
+    """Pillow fontlarında bozuk kutu çıkaran emojileri temizler, Türkçe harfleri korur."""
+    temiz = re.sub(r"[^\w\sçğıöşüÇĞİÖŞÜ\-\.\,\+\/\(\)\:\!\#\&\%]", "", str(metin))
+    return re.sub(r"\s+", " ", temiz).strip()
+
+def font_yukle(boyut, kalin=False):
+    adaylar = (
+        [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+            "C:/Windows/Fonts/segoeuib.ttf",
+            "C:/Windows/Fonts/arialbd.ttf",
+        ]
+        if kalin
+        else [
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "C:/Windows/Fonts/segoeui.ttf",
+            "C:/Windows/Fonts/arial.ttf",
+        ]
+    )
+    for yol in adaylar:
+        if os.path.exists(yol):
+            try:
+                return ImageFont.truetype(yol, boyut)
+            except Exception:
+                pass
+    return ImageFont.load_default()
+
+def profil_karti_olustur(bilgi, level, kalan_xp, gereken_xp, streak, carpan, unvan, klan_adi=None):
+    W, H = 960, 540
+    img = Image.new("RGB", (W, H), (10, 15, 28))
+    draw = ImageDraw.Draw(img)
+
+    # Koyu uzay-neon arka plan gradyanı
+    for y in range(H):
+        r = int(9 + (y / H) * 10)
+        g = int(14 + (y / H) * 12)
+        b = int(28 + (y / H) * 18)
+        draw.line([(0, y), (W, y)], fill=(r, g, b))
+
+    # Dış çerçeve ve üst neon şerit
+    draw.rounded_rectangle([(14, 14), (W - 14, H - 14)], radius=22, outline=(0, 212, 255), width=3)
+    draw.rounded_rectangle([(20, 20), (W - 20, H - 20)], radius=18, outline=(30, 58, 95), width=1)
+    draw.rectangle([(42, 34), (190, 39)], fill=(0, 212, 255))
+
+    f_tag = font_yukle(15, kalin=True)
+    f_ad = font_yukle(40, kalin=True)
+    f_unvan = font_yukle(20, kalin=True)
+    f_baslik = font_yukle(16, kalin=True)
+    f_normal = font_yukle(16, kalin=False)
+    f_kucuk = font_yukle(14, kalin=False)
+    f_buyuk_sayi = font_yukle(26, kalin=True)
+
+    # Üst Bilgi Satırı
+    draw.text((42, 46), "XPLENS  //  RPG OYUNCU KARTI", fill=(0, 212, 255), font=f_tag)
+    tarih_metin = datetime.now(TR_SAAT).strftime("%d.%m.%Y")
+    sag_ust = f"KLAN: {kart_metin_temizle(klan_adi).upper()}  |  {tarih_metin}" if klan_adi else tarih_metin
+    draw.text((W - 42, 46), sag_ust, fill=(148, 163, 184), font=f_kucuk, anchor="ra")
+
+    # Oyuncu Adı ve Unvan
+    temiz_ad = kart_metin_temizle(bilgi["ad"]) or "Oyuncu"
+    temiz_unvan = kart_metin_temizle(unvan)
+    draw.text((42, 80), temiz_ad, fill=(248, 250, 252), font=f_ad)
+    draw.text((42, 132), temiz_unvan.upper(), fill=(251, 191, 36), font=f_unvan)
+
+    # Level Rozeti (Sağ Üst)
+    draw.rounded_rectangle([(W - 210, 82), (W - 42, 152)], radius=16, fill=(17, 34, 64), outline=(0, 212, 255), width=2)
+    draw.text((W - 126, 98), "SEVIYE", fill=(148, 163, 184), font=f_kucuk, anchor="ma")
+    draw.text((W - 126, 117), f"LVL {level}", fill=(0, 212, 255), font=f_buyuk_sayi, anchor="ma")
+
+    # Level XP İlerleme Çubuğu
+    bar_x1, bar_y1, bar_x2, bar_y2 = 42, 174, W - 42, 196
+    draw.rounded_rectangle([(bar_x1, bar_y1), (bar_x2, bar_y2)], radius=10, fill=(30, 41, 59))
+    oran = min(max(kalan_xp / max(gereken_xp, 1), 0.03), 1.0)
+    dolgu_x2 = int(bar_x1 + (bar_x2 - bar_x1) * oran)
+    draw.rounded_rectangle([(bar_x1, bar_y1), (dolgu_x2, bar_y2)], radius=10, fill=(0, 212, 255))
+    draw.text(
+        (W - 42, 202),
+        f"Sonraki Seviye: {kalan_xp} / {gereken_xp} XP (Toplam {bilgi['xp']} XP)",
+        fill=(148, 163, 184),
+        font=f_kucuk,
+        anchor="ra"
+    )
+
+    # Sol Panel: 4 RPG Stat Çubuğu
+    draw.rounded_rectangle([(42, 232), (500, 466)], radius=16, fill=(15, 23, 42), outline=(51, 65, 85), width=1)
+    draw.text((62, 248), "KARAKTER STATLARI", fill=(203, 213, 225), font=f_baslik)
+
+    stats = bilgi.get("stats", {"STR": 0, "INT": 0, "VIT": 0, "DIS": 0})
+    maks_stat = max(max(stats.values()), 100)
+    stat_ayarlari = [
+        ("STR  (Guc)", stats.get("STR", 0), (239, 68, 68)),
+        ("INT  (Zeka)", stats.get("INT", 0), (56, 189, 248)),
+        ("VIT  (Saglik)", stats.get("VIT", 0), (34, 197, 94)),
+        ("DIS  (Disiplin)", stats.get("DIS", 0), (168, 85, 247)),
+    ]
+
+    for idx, (etiket, deger, renk) in enumerate(stat_ayarlari):
+        sy = 285 + idx * 43
+        draw.text((62, sy), etiket, fill=(226, 232, 240), font=f_normal)
+        draw.text((480, sy), f"{deger} XP", fill=renk, font=f_baslik, anchor="ra")
+        draw.rounded_rectangle([(62, sy + 23), (480, sy + 34)], radius=5, fill=(30, 41, 59))
+        s_oran = min(deger / maks_stat, 1.0)
+        if s_oran > 0:
+            sx2 = max(62 + 10, int(62 + (480 - 62) * s_oran))
+            draw.rounded_rectangle([(62, sy + 23), (sx2, sy + 34)], radius=5, fill=renk)
+
+    # Sağ Panel: 4 Metrik Kutusu (2x2 Grid)
+    sv = bilgi.get("sosyal_veri", {})
+    bv = bilgi.get("boss_verisi", {})
+    rozet_sayisi = len(bv.get("rozetler", []))
+
+    kutular = [
+        ("GUNLUK SERI", f"{streak} Gun", f"{carpan}x XP Carpani", (249, 115, 22)),
+        ("DUELLO ARENASI", f"{sv.get('duello_galibiyet', 0)}G / {sv.get('duello_maglubiyet', 0)}M", f"Haftalik: +{sv.get('haftalik_xp', 0)} XP", (56, 189, 248)),
+        ("ALTIN & ODAK", f"{bilgi.get('altin', 0)} Altin", f"Odak: {sv.get('toplam_odak_dk', 0)} dk", (250, 204, 21)),
+        ("BOSS ZAFERLERI", f"{rozet_sayisi} Rozet", f"Bu hafta: {bv.get('hasar', 0)} HP", (192, 132, 252)),
+    ]
+
+    for idx, (baslik, ana_deger, alt_not, renk) in enumerate(kutular):
+        kol = idx % 2
+        sat = idx // 2
+        kx1 = 520 + kol * 204
+        ky1 = 232 + sat * 122
+        kx2 = kx1 + 194
+        ky2 = ky1 + 112
+        draw.rounded_rectangle([(kx1, ky1), (kx2, ky2)], radius=14, fill=(15, 23, 42), outline=(51, 65, 85), width=1)
+        draw.rectangle([(kx1 + 14, ky1 + 14), (kx1 + 18, ky1 + 42)], fill=renk)
+        draw.text((kx1 + 26, ky1 + 14), baslik, fill=(148, 163, 184), font=f_kucuk)
+        draw.text((kx1 + 26, ky1 + 42), ana_deger, fill=(248, 250, 252), font=f_buyuk_sayi)
+        draw.text((kx1 + 26, ky1 + 80), alt_not, fill=renk, font=f_kucuk)
+
+    # Alt Bilgi Şeridi
+    draw.line([(42, 484), (W - 42, 484)], fill=(30, 41, 59), width=1)
+    rozetler_temiz = list(dict.fromkeys([kart_metin_temizle(r) for r in bv.get("rozetler", []) if kart_metin_temizle(r)]))
+    rozet_satiri = "Rozetler: " + " | ".join(rozetler_temiz[:3]) if rozetler_temiz else "Gorevlerini yapay zekaya kanitla, karakterini gelistir."
+    draw.text((42, 496), rozet_satiri, fill=(148, 163, 184), font=f_kucuk)
+    draw.text((W - 42, 496), "xplens.streamlit.app", fill=(0, 212, 255), font=f_baslik, anchor="ra")
+
+    cikti = io.BytesIO()
+    img.save(cikti, format="PNG")
+    return cikti.getvalue()
+
 def pomodoro_sayac_html(bitis_ms, gorev_etiket, bonus_etiket):
-    """Tarayıcıda akıcı çalışan canlı geri sayım sayacı."""
     temiz_gorev = gorev_etiket.replace("<", "&lt;").replace(">", "&gt;")
     return f"""
     <div style="
@@ -875,23 +1103,19 @@ def liderlik_tablosu_olustur(oyuncu_sozlugu, aktif_email, haftalik_mod=False):
             })
     return tablo_verisi
 
-# --- 3. OTURUM KONTROLÜ ---
+# --- 5. OTURUM KONTROLÜ ---
 if "aktif_kullanici" not in st.session_state:
     st.session_state.aktif_kullanici = None
 if "secili_todo_id" not in st.session_state:
     st.session_state.secili_todo_id = None
 
-kullanicilar = veritabani_yukle()
-klanlar = klanlari_yukle()
-duellolar = duellolari_yukle()
-
-# --- 4. GİRİŞ YAP / KAYIT OL EKRANI ---
+# --- 6. GİRİŞ YAP / KAYIT OL EKRANI (HAFİF TEK SORGULU) ---
 if st.session_state.aktif_kullanici is None:
     st.title("🔐 XPLens'e Hoş Geldin")
     st.write("Görevlerini yapay zekaya kanıtla, rutinlerini kur, odak seanslarıyla kombo yap ve zirveye çık!")
 
     if supabase is not None:
-        st.caption("☁️ Bulut veritabanı aktif — verilerin kalıcı olarak korunuyor.")
+        st.caption("☁️ Bulut veritabanı aktif (Hızlı & RLS Korumalı Mod).")
     else:
         st.caption("💾 Yerel mod aktif (Supabase Secrets ayarlanmamış).")
 
@@ -902,9 +1126,17 @@ if st.session_state.aktif_kullanici is None:
         giris_sifre = st.text_input("Şifre", type="password", key="giris_sifre")
 
         if st.button("Giriş Yap"):
-            if giris_email in kullanicilar and kullanicilar[giris_email]["sifre"] == sifre_hashle(giris_sifre):
-                st.session_state.aktif_kullanici = giris_email
-                st.rerun()
+            hesap = kullanici_tek_getir(giris_email) if giris_email else None
+            if hesap:
+                dogru_mu, yukselt_mi = sifre_dogrula(giris_sifre, hesap.get("sifre", ""))
+                if dogru_mu:
+                    if yukselt_mi:
+                        yeni_hash = sifre_hashle(giris_sifre)
+                        kullanici_alan_guncelle(giris_email, {"sifre": yeni_hash})
+                    st.session_state.aktif_kullanici = giris_email
+                    st.rerun()
+                else:
+                    st.error("E-posta veya şifre hatalı!")
             else:
                 st.error("E-posta veya şifre hatalı!")
 
@@ -918,7 +1150,9 @@ if st.session_state.aktif_kullanici is None:
                 st.warning("Lütfen tüm alanları doldur.")
             elif "@" not in kayit_email:
                 st.warning("Lütfen geçerli bir e-posta adresi gir.")
-            elif kayit_email in kullanicilar:
+            elif len(kayit_sifre) < 4:
+                st.warning("Şifren en az 4 karakter olmalı.")
+            elif kullanici_tek_getir(kayit_email) is not None:
                 st.error("Bu e-posta adresi zaten kayıtlı!")
             else:
                 yeni_hesap = {
@@ -939,29 +1173,33 @@ if st.session_state.aktif_kullanici is None:
                     "sosyal_veri": {}
                 }
                 kullanici_alanlarini_dogrula(yeni_hesap)
-                kullanicilar[kayit_email] = yeni_hesap
-                kullanici_kaydet(kayit_email, yeni_hesap, kullanicilar)
+                kullanici_kaydet(kayit_email, yeni_hesap)
                 st.success("Hesabın oluşturuldu (+30 Hoş Geldin Altını eklendi)! Şimdi 'Giriş Yap' sekmesinden giriş yapabilirsin.")
 
     st.stop()
 
-# --- 5. ANA UYGULAMA ---
+# --- 7. ANA UYGULAMA (HAFİF ÖZET + TEK TAM KULLANICI) ---
 aktif_email = st.session_state.aktif_kullanici
-if aktif_email not in kullanicilar:
+kullanici_bilgisi = kullanici_tek_getir(aktif_email)
+if kullanici_bilgisi is None:
     st.session_state.aktif_kullanici = None
     st.rerun()
+
+kullanicilar_ozet = ozet_kullanicilari_yukle()
+kullanicilar_ozet[aktif_email] = kullanici_bilgisi
+klanlar = klanlari_yukle()
+duellolar = duellolari_yukle()
 
 bugun_tarih = datetime.now(TR_SAAT).date()
 bugun_iso = bugun_tarih.isoformat()
 
-kullanici_bilgisi = kullanicilar[aktif_email]
 degisti_mi = kullanici_alanlarini_dogrula(kullanici_bilgisi)
 seri_kurtarildi = seri_dondurucu_kontrol(kullanici_bilgisi)
 rutin_yenilendi = tekrarlayan_gorevleri_guncelle(kullanici_bilgisi, bugun_tarih)
 if degisti_mi or seri_kurtarildi or rutin_yenilendi:
-    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+    kullanici_kaydet(aktif_email, kullanici_bilgisi)
 
-yeni_biten_duellolar = biten_duellolari_sonuclandir(duellolar, kullanicilar, klanlar)
+yeni_biten_duellolar = biten_duellolari_sonuclandir(duellolar, kullanicilar_ozet, klanlar)
 
 mevcut_xp = kullanici_bilgisi["xp"]
 mevcut_altin = kullanici_bilgisi.get("altin", 0)
@@ -990,7 +1228,7 @@ with st.sidebar:
     if aktif_klan:
         st.caption(f"🛡️ Klan: **{aktif_klan['ad']}** (`{aktif_klan_kodu}`)")
     st.caption(f"📧 {aktif_email}")
-    st.caption("☁️ Bulut DB: Bağlı" if supabase else "💾 Yerel JSON Modu")
+    st.caption("☁️ Bulut DB: Hızlı & Güvenli" if supabase else "💾 Yerel JSON Modu")
     st.divider()
 
     kisilik_listesi = list(HAKEM_KISILIKLERI.keys())
@@ -1005,7 +1243,7 @@ with st.sidebar:
     )
     if secilen_kisilik != kullanici_bilgisi["hakem_kisiligi"]:
         kullanici_bilgisi["hakem_kisiligi"] = secilen_kisilik
-        kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+        kullanici_alan_guncelle(aktif_email, {"hakem_kisiligi": secilen_kisilik})
 
     st.divider()
 
@@ -1035,7 +1273,7 @@ if durtmeler:
     dc1.warning(f"👉 **{durtme_isimleri}** seni dürttü: Bugün henüz görev yapmadın, serin yanmak üzere!")
     if dc2.button("Gördüm 👍", use_container_width=True):
         sosyal_veri["durtmeler"] = []
-        kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+        kullanici_alan_guncelle(aktif_email, {"sosyal_veri": sosyal_veri})
         st.rerun()
 
 bekleyen_duellolar = [d for d in duellolar if d.get("rakip") == aktif_email and d.get("durum") == "BEKLIYOR"]
@@ -1054,7 +1292,7 @@ st.progress(
 )
 st.divider()
 
-# --- 6. SEKMELER ---
+# --- 8. SEKMELER ---
 tab_gorev, tab_odak, tab_takvim, tab_boss, tab_dukkan, tab_profil, tab_lig = st.tabs([
     "📝 Görev & To-Do",
     "⏱️ Odak",
@@ -1115,7 +1353,7 @@ with tab_gorev:
                 "son_tamamlanma": None,
                 "seri": 0
             })
-            kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+            kullanici_alan_guncelle(aktif_email, {"todos": kullanici_bilgisi["todos"]})
             st.rerun()
 
     todos = kullanici_bilgisi["todos"]
@@ -1158,7 +1396,7 @@ with tab_gorev:
                     kullanici_bilgisi["todos"] = [t for t in todos if t["id"] != todo["id"]]
                     if st.session_state.secili_todo_id == todo["id"]:
                         st.session_state.secili_todo_id = None
-                    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                    kullanici_alan_guncelle(aktif_email, {"todos": kullanici_bilgisi["todos"]})
                     st.rerun()
 
     st.divider()
@@ -1170,11 +1408,9 @@ with tab_gorev:
         f"**Aktif Boss:** {aktif_boss['ad']} (Zayıflık: `{aktif_boss['zayif_stat']}`)"
     )
 
-    # Aktif Pomodoro Odak Bonusu Göstergesi
     if aktif_odak_bonus > 0:
         st.success(f"🍅 **Odak Bonusu HAZIR (+%{round(aktif_odak_bonus * 100)} XP)!** Sıradaki onaylanan görevine otomatik eklenecek.")
 
-    # Hızlı Güçlendirme Çubuğu
     if envanter["aktif_2x_xp"] or envanter["aktif_kritik"] or envanter["xp_iksiri_2x"] > 0 or envanter["kritik_parsomen"] > 0:
         b_col1, b_col2 = st.columns(2)
         with b_col1:
@@ -1184,7 +1420,7 @@ with tab_gorev:
                 if st.button(f"🧪 2x XP İksiri İç (Stok: {envanter['xp_iksiri_2x']})", use_container_width=True):
                     envanter["xp_iksiri_2x"] -= 1
                     envanter["aktif_2x_xp"] = True
-                    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                    kullanici_alan_guncelle(aktif_email, {"envanter": envanter})
                     st.rerun()
         with b_col2:
             if envanter["aktif_kritik"]:
@@ -1193,7 +1429,7 @@ with tab_gorev:
                 if st.button(f"⚡ Kritik Parşömen Kullan (Stok: {envanter['kritik_parsomen']})", use_container_width=True):
                     envanter["kritik_parsomen"] -= 1
                     envanter["aktif_kritik"] = True
-                    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                    kullanici_alan_guncelle(aktif_email, {"envanter": envanter})
                     st.rerun()
 
     secili_todo_obj = next(
@@ -1233,9 +1469,10 @@ with tab_gorev:
                 if mevcut_foto_hash in kullanici_bilgisi["foto_hashleri"]:
                     st.error("🚨 Hile Koruması: Bu fotoğrafı daha önce kanıt olarak kullandın! Lütfen yeni bir fotoğraf çek.")
                 else:
-                    with st.spinner("Gemini fotoğrafı, zorluğu ve RPG statını analiz ediyor..."):
+                    with st.spinner("Fotoğraf sıkıştırılıyor ve Gemini analiz ediyor..."):
                         try:
-                            img = Image.open(kanit_dosyasi)
+                            # 2-3x hız için fotoğrafı bellekte 1024px JPEG'e sıkıştır
+                            img = foto_sikistir(foto_bayt)
                             client = genai.Client(api_key=api_key)
                             kisilik_talimati = HAKEM_KISILIKLERI[secilen_kisilik]
 
@@ -1325,7 +1562,6 @@ with tab_gorev:
                                 guncel_carpan = streak_carpani(yeni_streak)
                                 kazanilan_xp = round(taban_xp * guncel_carpan)
 
-                                # Pomodoro Odak Bonusu kontrolü
                                 odak_notu = ""
                                 if aktif_odak_bonus > 0:
                                     odak_ek = round(kazanilan_xp * aktif_odak_bonus)
@@ -1333,7 +1569,6 @@ with tab_gorev:
                                     odak_notu = f" + 🍅 Odak (+%{round(aktif_odak_bonus * 100)})"
                                     sosyal_veri["aktif_odak_bonus"] = 0.0
 
-                                # 2x XP İksiri kontrolü
                                 iksir_notu = ""
                                 if envanter.get("aktif_2x_xp"):
                                     kazanilan_xp *= 2
@@ -1348,7 +1583,6 @@ with tab_gorev:
                                 sosyal_veri["haftalik_xp"] += kazanilan_xp
                                 sosyal_veri["durtmeler"] = []
 
-                                # --- HAFTALIK BOSS HASAR HESAPLAMA ---
                                 parsomen_kullanildi = bool(envanter.get("aktif_kritik"))
                                 kritik_mi = (stat == aktif_boss["zayif_stat"]) or parsomen_kullanildi
                                 if parsomen_kullanildi:
@@ -1383,7 +1617,6 @@ with tab_gorev:
                                 })
                                 kullanici_bilgisi["gecmis"] = kullanici_bilgisi["gecmis"][:500]
 
-                                # --- GÜNLÜK STAT KOMBOSU KONTROLÜ ---
                                 yeni_stat_set = bugunku_tamamlanan_statlar(kullanici_bilgisi)
                                 kombo_mesajlari = []
 
@@ -1405,7 +1638,6 @@ with tab_gorev:
                                     if aktif_klan_kodu:
                                         klan_akisi_ekle(aktif_klan_kodu, f"🌈 **{gorunen_ad(kullanici_bilgisi)}** 4/4 Kusursuz Gün kombosunu yaptı! (+60 XP)", klanlar)
 
-                                # To-Do / Tekrarlayan Alışkanlık güncelleme
                                 if secili_todo_obj:
                                     for t in kullanici_bilgisi["todos"]:
                                         if t["id"] == secili_todo_obj["id"]:
@@ -1415,7 +1647,7 @@ with tab_gorev:
                                                 t["seri"] = t.get("seri", 0) + 1
                                     st.session_state.secili_todo_id = None
 
-                                kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                                kullanici_kaydet(aktif_email, kullanici_bilgisi)
 
                                 if aktif_klan_kodu:
                                     akis_metin = (
@@ -1492,14 +1724,14 @@ with tab_odak:
                     if aktif_pomo.get("todo_id"):
                         st.session_state.secili_todo_id = aktif_pomo["todo_id"]
                     sosyal_veri["pomodoro"] = None
-                    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                    kullanici_alan_guncelle(aktif_email, {"sosyal_veri": sosyal_veri})
                     st.success(f"🎉 Harika odaklandın! **+%{round(yeni_bonus * 100)} Odak Bonusu** aktif edildi. Şimdi **📝 Görev & To-Do** sekmesinden kanıtını at!")
                     st.balloons()
                     st.rerun()
         with pc2:
             if st.button("🛑 İptal Et", use_container_width=True):
                 sosyal_veri["pomodoro"] = None
-                kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                kullanici_alan_guncelle(aktif_email, {"sosyal_veri": sosyal_veri})
                 st.rerun()
     else:
         if aktif_odak_bonus > 0:
@@ -1545,7 +1777,7 @@ with tab_odak:
                 "gorev": pomo_gorev_adi,
                 "todo_id": pomo_todo_id
             }
-            kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+            kullanici_alan_guncelle(aktif_email, {"sosyal_veri": sosyal_veri})
             st.rerun()
 
 with tab_takvim:
@@ -1620,7 +1852,7 @@ with tab_takvim:
                 "son_tamamlanma": None,
                 "seri": 0
             })
-            kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+            kullanici_alan_guncelle(aktif_email, {"todos": kullanici_bilgisi["todos"]})
             st.rerun()
 
 with tab_boss:
@@ -1651,7 +1883,7 @@ with tab_boss:
         )
         if yeni_boss_id != boss_verisi["boss_id"]:
             boss_verisi["boss_id"] = yeni_boss_id
-            kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+            kullanici_alan_guncelle(aktif_email, {"boss_verisi": boss_verisi})
             st.rerun()
 
     st.divider()
@@ -1660,7 +1892,7 @@ with tab_boss:
     if not aktif_klan:
         st.info("Bir klana katıldığında arkadaşlarınla birlikte dev **Klan Boss'una** saldırabilirsin! (🏆 Arena & Klan sekmesine git)")
     else:
-        klan_uyeleri = {e: b for e, b in kullanicilar.items() if b.get("klan_kodu") == aktif_klan_kodu}
+        klan_uyeleri = {e: b for e, b in kullanicilar_ozet.items() if b.get("klan_kodu") == aktif_klan_kodu}
         klan_boss_hp = max(len(klan_uyeleri), 1) * 400
         bu_hafta = hafta_anahtari()
         klan_toplam_hasar = sum(
@@ -1700,7 +1932,7 @@ with tab_dukkan:
                 if mevcut_altin >= esya["fiyat"]:
                     kullanici_bilgisi["altin"] -= esya["fiyat"]
                     envanter[esya_key] += 1
-                    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                    kullanici_alan_guncelle(aktif_email, {"altin": kullanici_bilgisi["altin"], "envanter": envanter})
                     st.success(f"{esya['ad']} envanterine eklendi!")
                     st.rerun()
                 else:
@@ -1722,12 +1954,12 @@ with tab_dukkan:
                 if aktif_ikon == ikon_simge:
                     if st.button("Çıkar", key=f"cikar_{ikon_simge}", use_container_width=True):
                         envanter["aktif_ikon"] = ""
-                        kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                        kullanici_alan_guncelle(aktif_email, {"envanter": envanter})
                         st.rerun()
                 else:
                     if st.button("Kuşan ✅", key=f"kusan_{ikon_simge}", use_container_width=True):
                         envanter["aktif_ikon"] = ikon_simge
-                        kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                        kullanici_alan_guncelle(aktif_email, {"envanter": envanter})
                         st.rerun()
             else:
                 if st.button(f"{ikon_bilgi['fiyat']} 🪙", key=f"al_ikon_{ikon_simge}", use_container_width=True):
@@ -1735,7 +1967,7 @@ with tab_dukkan:
                         kullanici_bilgisi["altin"] -= ikon_bilgi["fiyat"]
                         envanter["rozet_ikonlar"].append(ikon_simge)
                         envanter["aktif_ikon"] = ikon_simge
-                        kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                        kullanici_alan_guncelle(aktif_email, {"altin": kullanici_bilgisi["altin"], "envanter": envanter})
                         st.rerun()
                     else:
                         st.error("Yetersiz altın!")
@@ -1791,6 +2023,28 @@ with tab_profil:
     )
     st.plotly_chart(fig, use_container_width=True)
 
+    # --- PAYLAŞILABİLİR PNG RPG PROFİL KARTI ---
+    with st.expander("🎨 Paylaşılabilir RPG Profil Kartım (PNG İndir)", expanded=False):
+        kart_png = profil_karti_olustur(
+            kullanici_bilgisi,
+            level,
+            kalan_xp,
+            gereken_xp,
+            guncel_streak,
+            carpan,
+            unvan,
+            klan_adi=aktif_klan["ad"] if aktif_klan else None
+        )
+        st.image(kart_png, use_container_width=True)
+        st.download_button(
+            "📥 Profil Kartını PNG Olarak İndir",
+            data=kart_png,
+            file_name=f"xplens_kart_{kart_metin_temizle(kullanici_bilgisi['ad']).lower().replace(' ', '_')}.png",
+            mime="image/png",
+            type="primary",
+            use_container_width=True
+        )
+
     st.caption(
         "🔥 **Seri Çarpanları:** 3 Gün = `1.1x` • 7 Gün = `1.2x` • 14 Gün = `1.35x` • 30 Gün = `1.5x` XP  \n"
         "📉 **Azalan Kolay XP:** Gün içi kolay görevler sırasıyla `20 → 15 → 10 → 5 → 2 XP` verir.  \n"
@@ -1818,6 +2072,54 @@ with tab_profil:
             hide_index=True
         )
 
+    st.divider()
+
+    # --- HESAP AYARLARI VE VERİ YEDEKLEME ---
+    with st.expander("⚙️ Hesap Ayarları & Veri Yedekleme"):
+        ay_c1, ay_c2 = st.columns(2)
+        with ay_c1:
+            st.markdown("**✏️ Kullanıcı Adı Değiştir**")
+            yeni_ad = st.text_input("Yeni Kullanıcı Adın:", value=kullanici_bilgisi["ad"], key="ayar_yeni_ad").strip()
+            if st.button("Adı Güncelle", use_container_width=True):
+                if len(yeni_ad) < 2:
+                    st.warning("Kullanıcı adı en az 2 karakter olmalı.")
+                else:
+                    kullanici_bilgisi["ad"] = yeni_ad
+                    kullanici_alan_guncelle(aktif_email, {"ad": yeni_ad})
+                    st.success("Kullanıcı adın güncellendi!")
+                    st.rerun()
+
+            st.markdown("---")
+            st.markdown("**💾 Kişisel Veri Yedeği**")
+            yedek_obj = {k: v for k, v in kullanici_bilgisi.items() if k != "sifre"}
+            yedek_json = json.dumps(yedek_obj, ensure_ascii=False, indent=2)
+            st.download_button(
+                "📥 Tüm Verilerimi JSON İndir",
+                data=yedek_json,
+                file_name=f"xplens_yedek_{bugun_iso}.json",
+                mime="application/json",
+                use_container_width=True
+            )
+
+        with ay_c2:
+            st.markdown("**🔐 Şifre Değiştir**")
+            mevcut_sifre_gir = st.text_input("Mevcut Şifren:", type="password", key="ayar_eski_sifre")
+            yeni_sifre_1 = st.text_input("Yeni Şifren:", type="password", key="ayar_yeni_sifre_1")
+            yeni_sifre_2 = st.text_input("Yeni Şifre (Tekrar):", type="password", key="ayar_yeni_sifre_2")
+            if st.button("Şifreyi Güncelle", use_container_width=True):
+                dogru, _ = sifre_dogrula(mevcut_sifre_gir, kullanici_bilgisi.get("sifre", ""))
+                if not dogru:
+                    st.error("Mevcut şifren hatalı!")
+                elif len(yeni_sifre_1) < 4:
+                    st.warning("Yeni şifren en az 4 karakter olmalı.")
+                elif yeni_sifre_1 != yeni_sifre_2:
+                    st.error("Yeni şifreler birbiriyle eşleşmiyor!")
+                else:
+                    yeni_h = sifre_hashle(yeni_sifre_1)
+                    kullanici_bilgisi["sifre"] = yeni_h
+                    kullanici_alan_guncelle(aktif_email, {"sifre": yeni_h})
+                    st.success("Şifren güvenle (PBKDF2) güncellendi!")
+
 with tab_lig:
     lig_modu = st.radio(
         "Sıralama Dönemi:",
@@ -1828,7 +2130,7 @@ with tab_lig:
 
     st.subheader("🛡️ Arkadaş Ligi (Klanın)")
     if aktif_klan:
-        klan_uyeleri = {e: b for e, b in kullanicilar.items() if b.get("klan_kodu") == aktif_klan_kodu}
+        klan_uyeleri = {e: b for e, b in kullanicilar_ozet.items() if b.get("klan_kodu") == aktif_klan_kodu}
         klan_toplam_xp = sum(b["xp"] for b in klan_uyeleri.values())
 
         k1, k2, k3 = st.columns(3)
@@ -1855,7 +2157,7 @@ with tab_lig:
                         p_durtmeler = p_bilgi["sosyal_veri"].get("durtmeler", [])
                         p_durtmeler.append({"kimden": kullanici_bilgisi["ad"], "tarih": bugun_iso})
                         p_bilgi["sosyal_veri"]["durtmeler"] = p_durtmeler[-5:]
-                        kullanici_kaydet(p_email, p_bilgi, kullanicilar)
+                        kullanici_alan_guncelle(p_email, {"sosyal_veri": p_bilgi["sosyal_veri"]})
                         st.toast(f"{p_bilgi['ad']} dürtüldü! 👉")
 
         st.markdown("#### 📢 Canlı Klan Akışı")
@@ -1868,7 +2170,7 @@ with tab_lig:
 
         if st.button("🚪 Klandan Ayrıl"):
             kullanici_bilgisi["klan_kodu"] = None
-            kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+            kullanici_alan_guncelle(aktif_email, {"klan_kodu": None})
             st.rerun()
     else:
         col_kur, col_katil = st.columns(2)
@@ -1890,7 +2192,7 @@ with tab_lig:
                     klanlar[yeni_kod] = klan_obj
                     klan_kaydet(klan_obj, klanlar)
                     kullanici_bilgisi["klan_kodu"] = yeni_kod
-                    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                    kullanici_alan_guncelle(aktif_email, {"klan_kodu": yeni_kod})
                     st.success(f"Klan kuruldu! Davet kodun: **{yeni_kod}**")
                     st.rerun()
 
@@ -1900,7 +2202,7 @@ with tab_lig:
             if st.button("Klana Katıl", use_container_width=True):
                 if girilen_kod in klanlar:
                     kullanici_bilgisi["klan_kodu"] = girilen_kod
-                    kullanici_kaydet(aktif_email, kullanici_bilgisi, kullanicilar)
+                    kullanici_alan_guncelle(aktif_email, {"klan_kodu": girilen_kod})
                     klan_akisi_ekle(girilen_kod, f"👋 **{gorunen_ad(kullanici_bilgisi)}** klana katıldı!", klanlar)
                     st.success(f"**{klanlar[girilen_kod]['ad']}** klanına katıldın!")
                     st.rerun()
@@ -1915,7 +2217,7 @@ with tab_lig:
     if bekleyen_duellolar:
         st.markdown("**📩 Sana Gelen Meydan Okumalar**")
         for d in bekleyen_duellolar:
-            rakip_obj = kullanicilar.get(d["meydan_okuyan"])
+            rakip_obj = kullanicilar_ozet.get(d["meydan_okuyan"])
             rakip_ad = gorunen_ad(rakip_obj) if rakip_obj else d["meydan_okuyan"]
             dal_ad = DUELLO_DALLARI.get(d["hedef_stat"], d["hedef_stat"])
             dc1, dc2, dc3 = st.columns([4, 1.5, 1.5])
@@ -1926,7 +2228,7 @@ with tab_lig:
                 d["durum"] = "AKTIF"
                 d["baslangic_tarihi"] = simdi.isoformat()
                 d["bitis_tarihi"] = (simdi + timedelta(hours=sure_saat)).isoformat()
-                d["baslangic_skor_1"] = duello_skor_getir(kullanicilar[d["meydan_okuyan"]], d["hedef_stat"])
+                d["baslangic_skor_1"] = duello_skor_getir(kullanicilar_ozet[d["meydan_okuyan"]], d["hedef_stat"])
                 d["baslangic_skor_2"] = duello_skor_getir(kullanici_bilgisi, d["hedef_stat"])
                 duello_kaydet(d, duellolar)
                 if aktif_klan_kodu:
@@ -1945,13 +2247,15 @@ with tab_lig:
         st.markdown("**🔥 Devam Eden Düelloların**")
         for d in aktif_duellolarim:
             e1, e2 = d["meydan_okuyan"], d["rakip"]
-            u1, u2 = kullanicilar.get(e1), kullanicilar.get(e2)
+            u1, u2 = kullanicilar_ozet.get(e1), kullanicilar_ozet.get(e2)
             if not u1 or not u2:
                 continue
             stat = d.get("hedef_stat", "GENEL")
             s1 = max(0, duello_skor_getir(u1, stat) - d.get("baslangic_skor_1", 0))
             s2 = max(0, duello_skor_getir(u2, stat) - d.get("baslangic_skor_2", 0))
             bitis = datetime.fromisoformat(d["bitis_tarihi"])
+            if bitis.tzinfo is None:
+                bitis = bitis.replace(tzinfo=TR_SAAT)
             kalan = bitis - datetime.now(TR_SAAT)
             kalan_saat = max(0, int(kalan.total_seconds() // 3600))
             kalan_dk = max(0, int((kalan.total_seconds() % 3600) // 60))
@@ -1966,11 +2270,11 @@ with tab_lig:
             st.progress(oran, text=f"{u1['ad']} {s1} — {s2} {u2['ad']}")
 
     diger_oyuncular = {
-        e: b for e, b in kullanicilar.items()
+        e: b for e, b in kullanicilar_ozet.items()
         if e != aktif_email and (not aktif_klan_kodu or b.get("klan_kodu") == aktif_klan_kodu)
     }
     if not diger_oyuncular:
-        diger_oyuncular = {e: b for e, b in kullanicilar.items() if e != aktif_email}
+        diger_oyuncular = {e: b for e, b in kullanicilar_ozet.items() if e != aktif_email}
 
     if not diger_oyuncular:
         st.caption("Düello göndermek için sistemde başka bir oyuncu kayıtlı olmalı. Arkadaşını davet et!")
@@ -2015,11 +2319,11 @@ with tab_lig:
 
     st.divider()
     st.subheader(f"🌍 Global Lig — {lig_modu}")
-    if not kullanicilar:
+    if not kullanicilar_ozet:
         st.info("Henüz sıralamada kimse yok.")
     else:
         st.dataframe(
-            liderlik_tablosu_olustur(kullanicilar, aktif_email, haftalik_mod=haftalik_secili),
+            liderlik_tablosu_olustur(kullanicilar_ozet, aktif_email, haftalik_mod=haftalik_secili),
             use_container_width=True,
             hide_index=True
         )
