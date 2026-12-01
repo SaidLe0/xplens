@@ -34,7 +34,6 @@ DB_DOSYASI = "kullanicilar.json"
 KLAN_DOSYASI = "klanlar.json"
 DUELLO_DOSYASI = "duellolar.json"
 
-# Liderlik tablosu ve sosyal ekranlar için hafif sorgu sütunları (sifre/todos/gecmis/foto_hashleri hariç)
 OZET_SUTUNLAR = "email,ad,xp,stats,streak,son_gorev_tarihi,klan_kodu,boss_verisi,altin,envanter,sosyal_veri"
 
 TR_AYLAR = [
@@ -76,6 +75,113 @@ POMODORO_MODLARI = {
     "25": {"ad": "🍅 25 dk — Klasik Pomodoro", "dk": 25, "bonus": 0.20, "etiket": "+%20 XP"},
     "50": {"ad": "🔥 50 dk — Derin Çalışma", "dk": 50, "bonus": 0.35, "etiket": "+%35 XP"}
 }
+
+HAZIR_RUTIN_PAKETLERI = {
+    "sporcu": {
+        "ad": "🏋️ Sporcu Paketi",
+        "aciklama": "Antrenman, su, protein ve mobilite odaklı 4 dengeli rutin.",
+        "gorevler": [
+            ("45 dk antrenman / ağırlık çalış", "haftada_3"),
+            ("2.5 litre su iç", "her_gun"),
+            ("Yüksek proteinli sağlıklı öğün hazırla", "her_gun"),
+            ("10 dk esneme ve mobilite yap", "her_gun")
+        ]
+    },
+    "ders": {
+        "ad": "📚 Ders & Sınav Paketi",
+        "aciklama": "Soru çözümü, kitap okuma ve masa düzeni odaklı 4 rutin.",
+        "gorevler": [
+            ("40 soru test / problem çöz", "her_gun"),
+            ("25 sayfa kitap oku", "her_gun"),
+            ("Günlük konu tekrarı ve özet çıkar", "hafta_ici"),
+            ("Çalışma masanı ve odanı topla", "her_gun")
+        ]
+    },
+    "yazilimci": {
+        "ad": "💻 Yazılımcı Paketi",
+        "aciklama": "Kodlama, teknik okuma ve ekran dengesi odaklı 4 rutin.",
+        "gorevler": [
+            ("45 dk Python / proje geliştirme yap", "her_gun"),
+            ("1 algoritma çöz veya teknik doküman oku", "hafta_ici"),
+            ("Su iç ve 15 dk yürüyüş molası ver", "her_gun"),
+            ("Kodunu temizleyip GitHub'a commit at", "haftada_3")
+        ]
+    }
+}
+
+YETENEK_AGACI = {
+    "STR": {
+        "ad": "⚔️ Ağır Siklet",
+        "aciklama": "Seviye başına STR görevlerinden +%15 Altın ve tüm Boss vuruşlarında +%8 ekstra hasar."
+    },
+    "INT": {
+        "ad": "🧠 Derin Zihin",
+        "aciklama": "Seviye başına Pomodoro bonusuna +%5 ve ZOR görevlere +%8 ekstra XP."
+    },
+    "VIT": {
+        "ad": "🛡️ Hızlı Toparlanma",
+        "aciklama": "Seviye başına azalan kolay XP eğrisini +3 XP yumuşatır (ilk kolayda +2 XP)."
+    },
+    "DIS": {
+        "ad": "⏳ Zincir Ustası",
+        "aciklama": "Seri çarpanlarını 1 gün erken açar ve seviye başına tüm görevlere +%5 ekstra XP verir."
+    }
+}
+
+SEZON_KADEMELERI = [
+    {"kademe": 1, "xp": 100, "tip": "altin", "miktar": 25, "etiket": "🪙 +25 Altın"},
+    {"kademe": 2, "xp": 250, "tip": "esya", "anahtar": "kritik_parsomen", "miktar": 1, "etiket": "⚡ 1x Kritik Parşömen"},
+    {"kademe": 3, "xp": 450, "tip": "altin", "miktar": 45, "etiket": "🪙 +45 Altın"},
+    {"kademe": 4, "xp": 700, "tip": "esya", "anahtar": "seri_dondurucu", "miktar": 1, "etiket": "❄️ 1x Seri Dondurucu"},
+    {"kademe": 5, "xp": 1000, "tip": "esya", "anahtar": "xp_iksiri_2x", "miktar": 1, "etiket": "🧪 1x 2x XP İksiri"},
+    {"kademe": 6, "xp": 1350, "tip": "altin", "miktar": 80, "etiket": "🪙 +80 Altın"},
+    {"kademe": 7, "xp": 1750, "tip": "esya", "anahtar": "seri_dondurucu", "miktar": 1, "etiket": "❄️ 1x Seri Dondurucu"},
+    {"kademe": 8, "xp": 2200, "tip": "esya", "anahtar": "xp_iksiri_2x", "miktar": 1, "etiket": "🧪 1x 2x XP İksiri"},
+    {"kademe": 9, "xp": 2700, "tip": "altin", "miktar": 120, "etiket": "🪙 +120 Altın"},
+    {"kademe": 10, "xp": 3300, "tip": "efsane", "miktar": 200, "etiket": "🏆 +200 Altın & Aylık Efsane Rozeti"}
+]
+
+YOLDAS_TURLERI = {
+    "ejderha": {
+        "ad": "🔥 Alev Ejderhası",
+        "aciklama": "Güç ve azimle beslenir, savaşçı ruhuyla büyür.",
+        "evrimler": [
+            (0, "🥚", "Kızıl Yumurta"),
+            (150, "🦎", "Kıvılcım Yavrusu"),
+            (500, "🐉", "Alev Ejderhası"),
+            (1200, "🔥🐉", "Efsanevi Kadim Ejderha")
+        ]
+    },
+    "kurt": {
+        "ad": "🐺 Gölge Kurdu",
+        "aciklama": "Disiplin ve seri istikrarıyla sürü liderine evrilir.",
+        "evrimler": [
+            (0, "🥚", "Gümüş Yumurta"),
+            (150, "🐶", "Boz Yavru"),
+            (500, "🐺", "Gölge Kurdu"),
+            (1200, "⚡🐺", "Efsanevi Alfa Kurt")
+        ]
+    },
+    "baykus": {
+        "ad": "🦉 Bilge Baykuş",
+        "aciklama": "Odak ve zeka görevleriyle gizemli bir koruyucuya dönüşür.",
+        "evrimler": [
+            (0, "🥚", "Safir Yumurta"),
+            (150, "🐣", "Meraklı Civciv"),
+            (500, "🦉", "Bilge Baykuş"),
+            (1200, "✨🦉", "Efsanevi Astral Baykuş")
+        ]
+    }
+}
+
+YAN_GOREV_HAVUZU = [
+    {"tip": "erken_kus", "aciklama": "Saat 18:00'den önce herhangi bir görev onayla", "xp": 35, "altin": 20},
+    {"tip": "stat_str", "aciklama": "Bugün 1 adet ⚔️ STR (Güç) görevi tamamla", "xp": 40, "altin": 20},
+    {"tip": "stat_int", "aciklama": "Bugün 1 adet 🧠 INT (Zeka) görevi tamamla", "xp": 40, "altin": 20},
+    {"tip": "stat_vit_dis", "aciklama": "Bugün 1 adet 🛡️ VIT veya ⏳ DIS görevi tamamla", "xp": 35, "altin": 15},
+    {"tip": "orta_zor", "aciklama": "Bugün en az 1 ORTA veya ZOR görev onayla", "xp": 45, "altin": 25},
+    {"tip": "cift_vurus", "aciklama": "Bugün toplam en az 2 görev tamamla", "xp": 45, "altin": 20}
+]
 
 HAFTALIK_BOSSLAR = {
     "ejderha": {
@@ -150,7 +256,6 @@ def sifre_hashle(sifre):
     return f"pbkdf2${iterasyon}${tuz.hex()}${ozet.hex()}"
 
 def sifre_dogrula(girilen_sifre, kayitli_hash):
-    """Hem yeni tuzlu PBKDF2 hem eski SHA-256 şifreleri doğrular; eski ise yükseltme sinyali döner."""
     if not kayitli_hash:
         return False, False
 
@@ -167,7 +272,6 @@ def sifre_dogrula(girilen_sifre, kayitli_hash):
         except Exception:
             return False, False
 
-    # Eski SHA-256 hesaplar için geriye dönük uyumluluk
     eski_ozet = hashlib.sha256(girilen_sifre.encode("utf-8")).hexdigest()
     dogru_mu = hmac.compare_digest(eski_ozet, kayitli_hash)
     return dogru_mu, dogru_mu
@@ -176,7 +280,6 @@ def foto_hashle(dosya_baytlari):
     return hashlib.sha256(dosya_baytlari).hexdigest()
 
 def foto_sikistir(dosya_baytlari, maks_boyut=1024, kalite=82):
-    """Fotoğrafı EXIF yönünü koruyarak bellekte 1024px JPEG'e sıkıştırır (2-3x hızlı API)."""
     ham_img = Image.open(io.BytesIO(dosya_baytlari))
     ham_img = ImageOps.exif_transpose(ham_img)
     if ham_img.mode != "RGB":
@@ -204,6 +307,13 @@ supabase = supabase_baglan(SUPABASE_URL, SUPABASE_KEY)
 
 def hafta_anahtari():
     return datetime.now(TR_SAAT).strftime("%G-W%V")
+
+def ay_anahtari():
+    return datetime.now(TR_SAAT).strftime("%Y-%m")
+
+def sezon_ay_etiketi():
+    simdi = datetime.now(TR_SAAT)
+    return f"{TR_AYLAR[simdi.month - 1]} {simdi.year}"
 
 def boss_verisi_hazirla(bilgi):
     bu_hafta = hafta_anahtari()
@@ -245,20 +355,44 @@ def envanter_hazirla(bilgi):
         "aktif_2x_xp": False,
         "aktif_kritik": False,
         "rozet_ikonlar": [],
-        "aktif_ikon": ""
+        "aktif_ikon": "",
+        "yoldas": None
     }
     for k, v in varsayilan.items():
-        if k not in env or env[k] is None:
+        if k not in env:
+            env[k] = v
+            degisti = True
+        elif k != "yoldas" and env[k] is None:
             env[k] = v
             degisti = True
 
     bilgi["envanter"] = env
     return degisti
 
+def yeni_yan_gorev_uret(haric_tip=None):
+    simdi = datetime.now(TR_SAAT)
+    adaylar = [
+        g for g in YAN_GOREV_HAVUZU
+        if g["tip"] != haric_tip and not (g["tip"] == "erken_kus" and simdi.hour >= 17)
+    ]
+    secim = random.choice(adaylar) if adaylar else YAN_GOREV_HAVUZU[1]
+    return {
+        "tarih": simdi.date().isoformat(),
+        "tip": secim["tip"],
+        "aciklama": secim["aciklama"],
+        "xp": secim["xp"],
+        "altin": secim["altin"],
+        "tamamlandi": False,
+        "yenilendi": False
+    }
+
 def sosyal_veri_hazirla(bilgi):
     sv = bilgi.get("sosyal_veri")
     bu_hafta = hafta_anahtari()
+    bu_ay = ay_anahtari()
+    bugun_iso = datetime.now(TR_SAAT).date().isoformat()
     degisti = False
+
     if not isinstance(sv, dict):
         sv = {}
         degisti = True
@@ -266,6 +400,12 @@ def sosyal_veri_hazirla(bilgi):
     if sv.get("hafta") != bu_hafta:
         sv["hafta"] = bu_hafta
         sv["haftalik_xp"] = 0
+        degisti = True
+
+    if sv.get("sezon_ay") != bu_ay:
+        sv["sezon_ay"] = bu_ay
+        sv["sezon_xp"] = 0
+        sv["sezon_alinan"] = []
         degisti = True
 
     varsayilan = {
@@ -277,15 +417,33 @@ def sosyal_veri_hazirla(bilgi):
         "kombo4_tarih": None,
         "pomodoro": None,
         "aktif_odak_bonus": 0.0,
-        "toplam_odak_dk": 0
+        "toplam_odak_dk": 0,
+        "yetenekler": {"STR": 0, "INT": 0, "VIT": 0, "DIS": 0},
+        "sezon_xp": 0,
+        "sezon_alinan": [],
+        "yan_gorev": None
     }
     for k, v in varsayilan.items():
         if k not in sv:
             sv[k] = v
             degisti = True
-        elif k in ("haftalik_xp", "duello_galibiyet", "duello_maglubiyet", "durtmeler", "aktif_odak_bonus", "toplam_odak_dk") and sv[k] is None:
+        elif k not in ("kombo3_tarih", "kombo4_tarih", "pomodoro", "yan_gorev") and sv[k] is None:
             sv[k] = v
             degisti = True
+
+    if not isinstance(sv.get("yetenekler"), dict):
+        sv["yetenekler"] = {"STR": 0, "INT": 0, "VIT": 0, "DIS": 0}
+        degisti = True
+    else:
+        for s in ("STR", "INT", "VIT", "DIS"):
+            if s not in sv["yetenekler"]:
+                sv["yetenekler"][s] = 0
+                degisti = True
+
+    yg = sv.get("yan_gorev")
+    if not isinstance(yg, dict) or yg.get("tarih") != bugun_iso:
+        sv["yan_gorev"] = yeni_yan_gorev_uret()
+        degisti = True
 
     bilgi["sosyal_veri"] = sv
     return degisti
@@ -332,7 +490,6 @@ def yerel_db_kaydet(veriler):
         json.dump(veriler, f, ensure_ascii=False, indent=4)
 
 def kullanici_tek_getir(email):
-    """Sadece giriş yapan veya istenen tek oyuncunun tam satırını çeker."""
     if supabase is not None:
         try:
             yanit = supabase.table("kullanicilar").select("*").eq("email", email).limit(1).execute()
@@ -350,7 +507,6 @@ def kullanici_tek_getir(email):
     return veriler.get(email)
 
 def ozet_kullanicilari_yukle():
-    """Liderlik tablosu, klan ve düello için şifre ve geçmiş olmadan hafif özet çeker."""
     if supabase is not None:
         try:
             yanit = supabase.table("kullanicilar").select(OZET_SUTUNLAR).execute()
@@ -368,7 +524,6 @@ def ozet_kullanicilari_yukle():
     return yerel_db_yukle()
 
 def kullanici_kaydet(email, bilgi):
-    """Aktif kullanıcının tüm alanlarını kaydeder."""
     if supabase is not None:
         kayit = {
             "email": email,
@@ -395,7 +550,6 @@ def kullanici_kaydet(email, bilgi):
         yerel_db_kaydet(tum)
 
 def kullanici_alan_guncelle(email, guncel_alanlar):
-    """Başka bir oyuncunun (veya sadece belirli sütunların) verisini diğer alanları ezmeden günceller."""
     if supabase is not None:
         supabase.table("kullanicilar").update(guncel_alanlar).eq("email", email).execute()
     else:
@@ -512,7 +666,7 @@ def yeni_klan_kodu_uret(mevcut_klanlar):
             return kod
     return "XPL-" + str(uuid.uuid4())[:4].upper()
 
-# --- 3. RPG, KOMBO, SERİ DONDURUCU, TAKVİM VE DÜELLO HESAPLAMALARI ---
+# --- 3. RPG, YETENEK AĞACI, YOLDAŞ, YAN GÖREV VE ANALİTİK ---
 def gorunen_ad(bilgi):
     ikon = bilgi.get("envanter", {}).get("aktif_ikon", "")
     return f"{ikon} {bilgi['ad']}" if ikon else bilgi["ad"]
@@ -526,6 +680,46 @@ def level_hesapla(toplam_xp):
         level += 1
         gereken_xp = round(gereken_xp * 1.15)
     return level, kalan_xp, gereken_xp
+
+def yetenek_puani_durumu(level, yetenekler):
+    toplam_sp = 1 + (level // 2)  # Level 1'de 1 SP, sonra her 2 seviyede +1 SP
+    harcanan = sum(int(yetenekler.get(s, 0)) for s in ("STR", "INT", "VIT", "DIS"))
+    return toplam_sp, harcanan, max(0, toplam_sp - harcanan)
+
+def yoldas_bilgisi_hesapla(yoldas, son_gorev_tarihi):
+    if not isinstance(yoldas, dict) or yoldas.get("tur") not in YOLDAS_TURLERI:
+        return None
+    tur_obj = YOLDAS_TURLERI[yoldas["tur"]]
+    y_xp = int(yoldas.get("xp", 0))
+    evrimler = tur_obj["evrimler"]
+
+    asama_idx = 0
+    for idx, (esik, _, _) in enumerate(evrimler):
+        if y_xp >= esik:
+            asama_idx = idx
+
+    _, ikon, asama_ad = evrimler[asama_idx]
+    sonraki_esik = evrimler[asama_idx + 1][0] if asama_idx + 1 < len(evrimler) else None
+
+    bugun = datetime.now(TR_SAAT).date()
+    if son_gorev_tarihi == bugun.isoformat():
+        ruh_hali = "🤩 Mutlu & Enerjik"
+    elif son_gorev_tarihi == (bugun - timedelta(days=1)).isoformat():
+        ruh_hali = "🙂 İyi (Bugün beslenmeyi bekliyor)"
+    else:
+        ruh_hali = "😴 Uykulu (Bir görev onayla, uyansın!)"
+
+    return {
+        "ad": yoldas.get("ad", tur_obj["ad"]),
+        "tur_ad": tur_obj["ad"],
+        "ikon": ikon,
+        "asama_no": asama_idx + 1,
+        "asama_ad": asama_ad,
+        "xp": y_xp,
+        "mevcut_esik": evrimler[asama_idx][0],
+        "sonraki_esik": sonraki_esik,
+        "ruh_hali": ruh_hali
+    }
 
 def seri_dondurucu_kontrol(bilgi):
     son_tarih = bilgi.get("son_gorev_tarihi")
@@ -552,14 +746,14 @@ def aktif_streak_getir(bilgi):
         return bilgi.get("streak", 0)
     return 0
 
-def streak_carpani(streak):
-    if streak >= 30:
+def streak_carpani(streak, dis_seviye=0):
+    if streak >= max(15, 30 - dis_seviye):
         return 1.5
-    elif streak >= 14:
+    elif streak >= max(7, 14 - dis_seviye):
         return 1.35
-    elif streak >= 7:
+    elif streak >= max(3, 7 - dis_seviye):
         return 1.2
-    elif streak >= 3:
+    elif streak >= max(1, 3 - dis_seviye):
         return 1.1
     return 1.0
 
@@ -579,13 +773,13 @@ def streak_guncelle(bilgi):
     bilgi["son_gorev_tarihi"] = bugun_str
     return bilgi["streak"]
 
+def bugunku_gorev_sayisi(bilgi):
+    bugun_tr = datetime.now(TR_SAAT).strftime("%d.%m.%Y")
+    return sum(1 for g in bilgi.get("gecmis", []) if g.get("tarih", "").startswith(bugun_tr))
+
 def bugunku_kolay_sayisi(bilgi):
     bugun_tr = datetime.now(TR_SAAT).strftime("%d.%m.%Y")
-    sayac = 0
-    for g in bilgi.get("gecmis", []):
-        if g.get("tarih", "").startswith(bugun_tr) and g.get("zorluk") == "KOLAY":
-            sayac += 1
-    return sayac
+    return sum(1 for g in bilgi.get("gecmis", []) if g.get("tarih", "").startswith(bugun_tr) and g.get("zorluk") == "KOLAY")
 
 def bugunku_tamamlanan_statlar(bilgi):
     bugun_tr = datetime.now(TR_SAAT).strftime("%d.%m.%Y")
@@ -595,11 +789,126 @@ def bugunku_tamamlanan_statlar(bilgi):
             statlar.add(g["stat"])
     return statlar
 
-def kolay_taban_xp_hesapla(bugunku_adet):
+def kolay_taban_xp_hesapla(bugunku_adet, vit_seviye=0):
     tablo = [20, 15, 10, 5]
-    if bugunku_adet < len(tablo):
-        return tablo[bugunku_adet]
-    return 2
+    taban = tablo[bugunku_adet] if bugunku_adet < len(tablo) else 2
+    if bugunku_adet == 0:
+        return taban + (vit_seviye * 2)
+    return min(20, taban + (vit_seviye * 3))
+
+def yan_gorev_kontrol(yan_gorev, stat, zorluk, bugunku_toplam_gorev, simdi_saat):
+    if not isinstance(yan_gorev, dict) or yan_gorev.get("tamamlandi"):
+        return False
+    tip = yan_gorev.get("tip")
+    if tip == "erken_kus":
+        return simdi_saat < 18
+    elif tip == "stat_str":
+        return stat == "STR"
+    elif tip == "stat_int":
+        return stat == "INT"
+    elif tip == "stat_vit_dis":
+        return stat in ("VIT", "DIS")
+    elif tip == "orta_zor":
+        return zorluk in ("ORTA", "ZOR")
+    elif tip == "cift_vurus":
+        return bugunku_toplam_gorev >= 2
+    return False
+
+def prime_time_analizi(gecmis):
+    dilimler = {
+        "🌅 Sabah (06-12)": 0,
+        "☀️ Öğle (12-18)": 0,
+        "🌆 Akşam (18-24)": 0,
+        "🌙 Gece (00-06)": 0
+    }
+    for g in gecmis:
+        t = g.get("tarih", "")
+        if len(t) >= 16:
+            try:
+                saat = int(t[11:13])
+                xp = int(g.get("xp", 0))
+                if 6 <= saat < 12:
+                    dilimler["🌅 Sabah (06-12)"] += xp
+                elif 12 <= saat < 18:
+                    dilimler["☀️ Öğle (12-18)"] += xp
+                elif 18 <= saat < 24:
+                    dilimler["🌆 Akşam (18-24)"] += xp
+                else:
+                    dilimler["🌙 Gece (00-06)"] += xp
+            except ValueError:
+                continue
+
+    etiketler = list(dilimler.keys())
+    degerler = list(dilimler.values())
+    en_iyi = max(dilimler, key=dilimler.get) if sum(degerler) > 0 else None
+    kronotip_harita = {
+        "🌅 Sabah (06-12)": "🌅 Sabah Savaşçısı",
+        "☀️ Öğle (12-18)": "☀️ Öğle Motoru",
+        "🌆 Akşam (18-24)": "🌆 Akşam Stratejisti",
+        "🌙 Gece (00-06)": "🌙 Gece Baykuşu"
+    }
+    kronotip = kronotip_harita.get(en_iyi, "Henüz veri yok")
+
+    fig = go.Figure(
+        data=go.Bar(
+            x=etiketler,
+            y=degerler,
+            marker_color=["#f59e0b", "#38bdf8", "#a855f7", "#6366f1"],
+            text=[f"{v} XP" for v in degerler],
+            textposition="auto"
+        )
+    )
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        margin=dict(l=20, r=20, t=20, b=20),
+        height=250,
+        yaxis=dict(showgrid=True, gridcolor="rgba(150,150,150,0.2)"),
+        xaxis=dict(showgrid=False)
+    )
+    return fig, kronotip
+
+def haftalik_trend_grafigi(gecmis, bugun):
+    bu_pzt = bugun - timedelta(days=bugun.weekday())
+    haftalar = [bu_pzt - timedelta(weeks=i) for i in range(5, -1, -1)]
+    hafta_xp = {h.strftime("%G-W%V"): 0 for h in haftalar}
+    etiketler = [f"{h.strftime('%d.%m')}" for h in haftalar]
+    anahtarlar = [h.strftime("%G-W%V") for h in haftalar]
+
+    for g in gecmis:
+        t = g.get("tarih", "")
+        if len(t) >= 10:
+            try:
+                gun_obj = datetime.strptime(t[:10], "%d.%m.%Y").date()
+                h_key = gun_obj.strftime("%G-W%V")
+                if h_key in hafta_xp:
+                    hafta_xp[h_key] += int(g.get("xp", 0))
+            except ValueError:
+                continue
+
+    degerler = [hafta_xp[k] for k in anahtarlar]
+    fig = go.Figure(
+        data=go.Scatter(
+            x=etiketler,
+            y=degerler,
+            mode="lines+markers+text",
+            text=[f"{v}" for v in degerler],
+            textposition="top center",
+            fill="tozeroy",
+            fillcolor="rgba(0, 212, 255, 0.18)",
+            line=dict(color="#00D4FF", width=3),
+            marker=dict(size=8, color="#39d353")
+        )
+    )
+    fig.update_layout(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        margin=dict(l=20, r=20, t=25, b=20),
+        height=250,
+        yaxis=dict(showgrid=True, gridcolor="rgba(150,150,150,0.2)"),
+        xaxis=dict(showgrid=False, title="Hafta Başlangıcı")
+    )
+    return fig
 
 def duello_skor_getir(bilgi, hedef_stat):
     if hedef_stat == "GENEL":
@@ -653,7 +962,6 @@ def biten_duellolari_sonuclandir(duellolar, kullanicilar_ozet, klanlar):
                 u2["altin"] = u2.get("altin", 0) + yari
                 mesaj = f"🤝 **{gorunen_ad(u1)}** ve **{gorunen_ad(u2)}** arasındaki 1v1 Düello berabere ({fark1}-{fark2}) bitti! (+{yari} Altın)"
 
-            # Sadece altin ve sosyal_veri sütunlarını güvenle güncelle (diğer alanlar ezilmez)
             kullanici_alan_guncelle(e1, {"altin": u1["altin"], "sosyal_veri": u1["sosyal_veri"]})
             kullanici_alan_guncelle(e2, {"altin": u2["altin"], "sosyal_veri": u2["sosyal_veri"]})
             duello_kaydet(d, duellolar)
@@ -665,7 +973,6 @@ def biten_duellolari_sonuclandir(duellolar, kullanicilar_ozet, klanlar):
 
 # --- 4. PAYLAŞILABİLİR PNG RPG PROFİL KARTI ---
 def kart_metin_temizle(metin):
-    """Pillow fontlarında bozuk kutu çıkaran emojileri temizler, Türkçe harfleri korur."""
     temiz = re.sub(r"[^\w\sçğıöşüÇĞİÖŞÜ\-\.\,\+\/\(\)\:\!\#\&\%]", "", str(metin))
     return re.sub(r"\s+", " ", temiz).strip()
 
@@ -698,14 +1005,12 @@ def profil_karti_olustur(bilgi, level, kalan_xp, gereken_xp, streak, carpan, unv
     img = Image.new("RGB", (W, H), (10, 15, 28))
     draw = ImageDraw.Draw(img)
 
-    # Koyu uzay-neon arka plan gradyanı
     for y in range(H):
         r = int(9 + (y / H) * 10)
         g = int(14 + (y / H) * 12)
         b = int(28 + (y / H) * 18)
         draw.line([(0, y), (W, y)], fill=(r, g, b))
 
-    # Dış çerçeve ve üst neon şerit
     draw.rounded_rectangle([(14, 14), (W - 14, H - 14)], radius=22, outline=(0, 212, 255), width=3)
     draw.rounded_rectangle([(20, 20), (W - 20, H - 20)], radius=18, outline=(30, 58, 95), width=1)
     draw.rectangle([(42, 34), (190, 39)], fill=(0, 212, 255))
@@ -718,24 +1023,20 @@ def profil_karti_olustur(bilgi, level, kalan_xp, gereken_xp, streak, carpan, unv
     f_kucuk = font_yukle(14, kalin=False)
     f_buyuk_sayi = font_yukle(26, kalin=True)
 
-    # Üst Bilgi Satırı
     draw.text((42, 46), "XPLENS  //  RPG OYUNCU KARTI", fill=(0, 212, 255), font=f_tag)
     tarih_metin = datetime.now(TR_SAAT).strftime("%d.%m.%Y")
     sag_ust = f"KLAN: {kart_metin_temizle(klan_adi).upper()}  |  {tarih_metin}" if klan_adi else tarih_metin
     draw.text((W - 42, 46), sag_ust, fill=(148, 163, 184), font=f_kucuk, anchor="ra")
 
-    # Oyuncu Adı ve Unvan
     temiz_ad = kart_metin_temizle(bilgi["ad"]) or "Oyuncu"
     temiz_unvan = kart_metin_temizle(unvan)
     draw.text((42, 80), temiz_ad, fill=(248, 250, 252), font=f_ad)
     draw.text((42, 132), temiz_unvan.upper(), fill=(251, 191, 36), font=f_unvan)
 
-    # Level Rozeti (Sağ Üst)
     draw.rounded_rectangle([(W - 210, 82), (W - 42, 152)], radius=16, fill=(17, 34, 64), outline=(0, 212, 255), width=2)
     draw.text((W - 126, 98), "SEVIYE", fill=(148, 163, 184), font=f_kucuk, anchor="ma")
     draw.text((W - 126, 117), f"LVL {level}", fill=(0, 212, 255), font=f_buyuk_sayi, anchor="ma")
 
-    # Level XP İlerleme Çubuğu
     bar_x1, bar_y1, bar_x2, bar_y2 = 42, 174, W - 42, 196
     draw.rounded_rectangle([(bar_x1, bar_y1), (bar_x2, bar_y2)], radius=10, fill=(30, 41, 59))
     oran = min(max(kalan_xp / max(gereken_xp, 1), 0.03), 1.0)
@@ -749,7 +1050,6 @@ def profil_karti_olustur(bilgi, level, kalan_xp, gereken_xp, streak, carpan, unv
         anchor="ra"
     )
 
-    # Sol Panel: 4 RPG Stat Çubuğu
     draw.rounded_rectangle([(42, 232), (500, 466)], radius=16, fill=(15, 23, 42), outline=(51, 65, 85), width=1)
     draw.text((62, 248), "KARAKTER STATLARI", fill=(203, 213, 225), font=f_baslik)
 
@@ -772,7 +1072,6 @@ def profil_karti_olustur(bilgi, level, kalan_xp, gereken_xp, streak, carpan, unv
             sx2 = max(62 + 10, int(62 + (480 - 62) * s_oran))
             draw.rounded_rectangle([(62, sy + 23), (sx2, sy + 34)], radius=5, fill=renk)
 
-    # Sağ Panel: 4 Metrik Kutusu (2x2 Grid)
     sv = bilgi.get("sosyal_veri", {})
     bv = bilgi.get("boss_verisi", {})
     rozet_sayisi = len(bv.get("rozetler", []))
@@ -781,7 +1080,7 @@ def profil_karti_olustur(bilgi, level, kalan_xp, gereken_xp, streak, carpan, unv
         ("GUNLUK SERI", f"{streak} Gun", f"{carpan}x XP Carpani", (249, 115, 22)),
         ("DUELLO ARENASI", f"{sv.get('duello_galibiyet', 0)}G / {sv.get('duello_maglubiyet', 0)}M", f"Haftalik: +{sv.get('haftalik_xp', 0)} XP", (56, 189, 248)),
         ("ALTIN & ODAK", f"{bilgi.get('altin', 0)} Altin", f"Odak: {sv.get('toplam_odak_dk', 0)} dk", (250, 204, 21)),
-        ("BOSS ZAFERLERI", f"{rozet_sayisi} Rozet", f"Bu hafta: {bv.get('hasar', 0)} HP", (192, 132, 252)),
+        ("BOSS & SEZON", f"{rozet_sayisi} Rozet", f"Sezon: {sv.get('sezon_xp', 0)} XP", (192, 132, 252)),
     ]
 
     for idx, (baslik, ana_deger, alt_not, renk) in enumerate(kutular):
@@ -797,7 +1096,6 @@ def profil_karti_olustur(bilgi, level, kalan_xp, gereken_xp, streak, carpan, unv
         draw.text((kx1 + 26, ky1 + 42), ana_deger, fill=(248, 250, 252), font=f_buyuk_sayi)
         draw.text((kx1 + 26, ky1 + 80), alt_not, fill=renk, font=f_kucuk)
 
-    # Alt Bilgi Şeridi
     draw.line([(42, 484), (W - 42, 484)], fill=(30, 41, 59), width=1)
     rozetler_temiz = list(dict.fromkeys([kart_metin_temizle(r) for r in bv.get("rozetler", []) if kart_metin_temizle(r)]))
     rozet_satiri = "Rozetler: " + " | ".join(rozetler_temiz[:3]) if rozetler_temiz else "Gorevlerini yapay zekaya kanitla, karakterini gelistir."
@@ -1109,10 +1407,10 @@ if "aktif_kullanici" not in st.session_state:
 if "secili_todo_id" not in st.session_state:
     st.session_state.secili_todo_id = None
 
-# --- 6. GİRİŞ YAP / KAYIT OL EKRANI (HAFİF TEK SORGULU) ---
+# --- 6. GİRİŞ YAP / KAYIT OL EKRANI ---
 if st.session_state.aktif_kullanici is None:
     st.title("🔐 XPLens'e Hoş Geldin")
-    st.write("Görevlerini yapay zekaya kanıtla, rutinlerini kur, odak seanslarıyla kombo yap ve zirveye çık!")
+    st.write("Görevlerini yapay zekaya kanıtla, yetenek ağacını kur, yoldaşını evrimleştir ve zirveye çık!")
 
     if supabase is not None:
         st.caption("☁️ Bulut veritabanı aktif (Hızlı & RLS Korumalı Mod).")
@@ -1178,7 +1476,7 @@ if st.session_state.aktif_kullanici is None:
 
     st.stop()
 
-# --- 7. ANA UYGULAMA (HAFİF ÖZET + TEK TAM KULLANICI) ---
+# --- 7. ANA UYGULAMA ---
 aktif_email = st.session_state.aktif_kullanici
 kullanici_bilgisi = kullanici_tek_getir(aktif_email)
 if kullanici_bilgisi is None:
@@ -1205,14 +1503,20 @@ mevcut_xp = kullanici_bilgisi["xp"]
 mevcut_altin = kullanici_bilgisi.get("altin", 0)
 envanter = kullanici_bilgisi["envanter"]
 sosyal_veri = kullanici_bilgisi["sosyal_veri"]
+yetenekler = sosyal_veri["yetenekler"]
+str_lvl, int_lvl, vit_lvl, dis_lvl = yetenekler["STR"], yetenekler["INT"], yetenekler["VIT"], yetenekler["DIS"]
+
 level, kalan_xp, gereken_xp = level_hesapla(mevcut_xp)
+toplam_sp, harcanan_sp, kalan_sp = yetenek_puani_durumu(level, yetenekler)
 guncel_streak = aktif_streak_getir(kullanici_bilgisi)
-carpan = streak_carpani(guncel_streak)
+carpan = streak_carpani(guncel_streak, dis_seviye=dis_lvl)
 unvan = unvan_hesapla(kullanici_bilgisi["stats"])
 bugunku_kolay = bugunku_kolay_sayisi(kullanici_bilgisi)
-siradaki_kolay_xp = kolay_taban_xp_hesapla(bugunku_kolay)
+siradaki_kolay_xp = kolay_taban_xp_hesapla(bugunku_kolay, vit_seviye=vit_lvl)
 bugun_stat_set = bugunku_tamamlanan_statlar(kullanici_bilgisi)
 aktif_odak_bonus = float(sosyal_veri.get("aktif_odak_bonus", 0.0))
+yan_gorev = sosyal_veri["yan_gorev"]
+yoldas_info = yoldas_bilgisi_hesapla(envanter.get("yoldas"), kullanici_bilgisi.get("son_gorev_tarihi"))
 
 aktif_klan_kodu = kullanici_bilgisi.get("klan_kodu")
 aktif_klan = klanlar.get(aktif_klan_kodu) if aktif_klan_kodu else None
@@ -1224,7 +1528,10 @@ with st.sidebar:
     st.subheader(f"👤 {gorunen_ad(kullanici_bilgisi)}")
     st.caption(f"**{unvan}**")
     st.caption(f"🪙 **{mevcut_altin} Altın** • ❄️ **{envanter['seri_dondurucu']}** Dondurucu")
-    st.caption(f"🍅 Toplam Odak: **{sosyal_veri.get('toplam_odak_dk', 0)} dk**")
+    if yoldas_info:
+        st.caption(f"{yoldas_info['ikon']} Yoldaş: **{yoldas_info['ad']}** ({yoldas_info['asama_ad']})")
+    if kalan_sp > 0:
+        st.info(f"🌳 **{kalan_sp} Yetenek Puanın (SP)** harcanmayı bekliyor! (🌟 Gelişim)")
     if aktif_klan:
         st.caption(f"🛡️ Klan: **{aktif_klan['ad']}** (`{aktif_klan_kodu}`)")
     st.caption(f"📧 {aktif_email}")
@@ -1278,12 +1585,12 @@ if durtmeler:
 
 bekleyen_duellolar = [d for d in duellolar if d.get("rakip") == aktif_email and d.get("durum") == "BEKLIYOR"]
 if bekleyen_duellolar:
-    st.info(f"⚔️ Sana gelen **{len(bekleyen_duellolar)} adet 1v1 Düello** meydan okuması var! **🏆 Arena & Klan** sekmesine bak.")
+    st.info(f"⚔️ Sana gelen **{len(bekleyen_duellolar)} adet 1v1 Düello** meydan okuması var! **🏆 Arena** sekmesine bak.")
 
 col1, col2, col3, col4 = st.columns(4)
 col1.metric("🏅 Level", f"Level {level}", unvan)
 col2.metric("✨ Toplam XP", f"{mevcut_xp} XP", f"Bu hafta: +{sosyal_veri['haftalik_xp']}")
-col3.metric("🪙 Altın", f"{mevcut_altin}", f"❄️ {envanter['seri_dondurucu']} Dondurucu")
+col3.metric("🪙 Altın", f"{mevcut_altin}", f"🌳 {kalan_sp} SP" if kalan_sp > 0 else f"❄️ {envanter['seri_dondurucu']} Dondurucu")
 col4.metric("🔥 Günlük Seri", f"{guncel_streak} Gün", f"{carpan}x Çarpan")
 
 st.progress(
@@ -1293,17 +1600,32 @@ st.progress(
 st.divider()
 
 # --- 8. SEKMELER ---
-tab_gorev, tab_odak, tab_takvim, tab_boss, tab_dukkan, tab_profil, tab_lig = st.tabs([
-    "📝 Görev & To-Do",
+tab_gorev, tab_odak, tab_takvim, tab_boss, tab_gelisim, tab_dukkan, tab_profil, tab_lig = st.tabs([
+    "📝 Görev",
     "⏱️ Odak",
     "📅 Takvim",
     "⚔️ Boss",
+    "🌟 Gelişim",
     "🛒 Dükkan",
     "📊 Profil",
-    "🏆 Arena & Klan"
+    "🏆 Arena"
 ])
 
 with tab_gorev:
+    # --- GÜNLÜK GİZLİ YAN GÖREV KARTI ---
+    if yan_gorev.get("tamamlandi"):
+        st.success(f"🎲 **Günün Gizli Yan Görevi Tamamlandı!** — ~~{yan_gorev['aciklama']}~~ (+{yan_gorev['xp']} XP & +{yan_gorev['altin']} 🪙)")
+    else:
+        yg_c1, yg_c2 = st.columns([4.5, 1.2])
+        yg_c1.info(f"🎲 **Günün Gizli Yan Görevi:** {yan_gorev['aciklama']} — **Ödül:** `+{yan_gorev['xp']} XP` & `+{yan_gorev['altin']} 🪙`")
+        if not yan_gorev.get("yenilendi"):
+            if yg_c2.button("🔄 Değiştir", use_container_width=True, help="Günde 1 kez ücretsiz değiştirebilirsin"):
+                yeni_yg = yeni_yan_gorev_uret(haric_tip=yan_gorev.get("tip"))
+                yeni_yg["yenilendi"] = True
+                sosyal_veri["yan_gorev"] = yeni_yg
+                kullanici_alan_guncelle(aktif_email, {"sosyal_veri": sosyal_veri})
+                st.rerun()
+
     # --- GÜNLÜK STAT KOMBOSU BARI ---
     stat_rozetleri = "  •  ".join([
         f"✅ **{s}**" if s in bugun_stat_set else f"⬜ {s}"
@@ -1315,9 +1637,9 @@ with tab_gorev:
     elif kombo_sayi == 3:
         st.info(f"🔥 **Üçlü Kombo Tamamlandı (+40 XP)!** Son 1 stat daha yapıp **🌈 Kusursuz Gün (+60 XP, +25 🪙)** kap: {stat_rozetleri}")
     else:
-        st.caption(f"🎯 **Günlük Stat Kombosu ({kombo_sayi}/4):** {stat_rozetleri} — *3 farklı stat: +40 XP & +15 🪙 | 4 stat: ekstra +60 XP & +25 🪙*")
+        st.caption(f"🎯 **Günlük Stat Kombosu ({kombo_sayi}/4):** {stat_rozetleri} — *3 stat: +40 XP & +15 🪙 | 4 stat: ekstra +60 XP & +25 🪙*")
 
-    # --- BÖLÜM A: KİŞİSEL TO-DO VE TEKRARLAYAN ALIŞKANLIKLAR ---
+    # --- BÖLÜM A: KİŞİSEL TO-DO VE HAZIR RUTİN PAKETLERİ ---
     st.subheader("📋 Yapılacaklar & Alışkanlıklarım")
 
     col_ekle_input, col_ekle_tekrar, col_ekle_tarih, col_ekle_btn = st.columns([3, 1.8, 1.3, 1])
@@ -1358,8 +1680,39 @@ with tab_gorev:
 
     todos = kullanici_bilgisi["todos"]
 
+    # Tek Tıkla Hazır Rutin Paketleri
+    with st.expander("📦 Tek Tıkla Hazır Rutin Paketleri (Sporcu / Ders / Yazılımcı)", expanded=(len(todos) == 0)):
+        rp_cols = st.columns(3)
+        for idx, (p_key, paket) in enumerate(HAZIR_RUTIN_PAKETLERI.items()):
+            with rp_cols[idx]:
+                st.markdown(f"**{paket['ad']}**")
+                st.caption(paket["aciklama"])
+                for g_ad, _ in paket["gorevler"]:
+                    st.caption(f"• {g_ad}")
+                if st.button(f"➕ Paketi Ekle", key=f"paket_{p_key}", use_container_width=True):
+                    mevcut_metinler = {t["metin"].lower() for t in kullanici_bilgisi["todos"]}
+                    eklenen = 0
+                    for g_ad, g_tekrar in paket["gorevler"]:
+                        if g_ad.lower() not in mevcut_metinler:
+                            kullanici_bilgisi["todos"].append({
+                                "id": str(uuid.uuid4())[:8],
+                                "metin": g_ad,
+                                "tamamlandi": False,
+                                "tarih": bugun_iso,
+                                "tekrar": g_tekrar,
+                                "son_tamamlanma": None,
+                                "seri": 0
+                            })
+                            eklenen += 1
+                    if eklenen > 0:
+                        kullanici_alan_guncelle(aktif_email, {"todos": kullanici_bilgisi["todos"]})
+                        st.success(f"{eklenen} yeni rutin listene eklendi!")
+                        st.rerun()
+                    else:
+                        st.info("Bu paketteki görevler zaten listende var.")
+
     if not todos:
-        st.info("Listen şu an boş. Günlük tekrarlayan alışkanlıklarını (🔁 Her Gün) veya tek seferlik hedeflerini yukarıdan ekleyebilirsin.")
+        st.info("Listen şu an boş. Yukarıdan hazır bir rutin paketi seçebilir veya kendi hedeflerini ekleyebilirsin.")
     else:
         for todo in todos:
             c1, c2, c3 = st.columns([5, 2, 1])
@@ -1471,7 +1824,6 @@ with tab_gorev:
                 else:
                     with st.spinner("Fotoğraf sıkıştırılıyor ve Gemini analiz ediyor..."):
                         try:
-                            # 2-3x hız için fotoğrafı bellekte 1024px JPEG'e sıkıştır
                             img = foto_sikistir(foto_bayt)
                             client = genai.Client(api_key=api_key)
                             kisilik_talimati = HAKEM_KISILIKLERI[secilen_kisilik]
@@ -1559,8 +1911,17 @@ with tab_gorev:
                                     taban_xp, zorluk_etiketi = 50, "ORTA 🟡"
 
                                 yeni_streak = streak_guncelle(kullanici_bilgisi)
-                                guncel_carpan = streak_carpani(yeni_streak)
+                                guncel_carpan = streak_carpani(yeni_streak, dis_seviye=dis_lvl)
                                 kazanilan_xp = round(taban_xp * guncel_carpan)
+
+                                # Yetenek Ağacı pasif bonusları
+                                yetenek_notlari = []
+                                if dis_lvl > 0:
+                                    kazanilan_xp = round(kazanilan_xp * (1 + dis_lvl * 0.05))
+                                    yetenek_notlari.append(f"⏳ +%{dis_lvl * 5}")
+                                if zorluk == "ZOR" and int_lvl > 0:
+                                    kazanilan_xp = round(kazanilan_xp * (1 + int_lvl * 0.08))
+                                    yetenek_notlari.append(f"🧠 +%{int_lvl * 8}")
 
                                 odak_notu = ""
                                 if aktif_odak_bonus > 0:
@@ -1576,19 +1937,38 @@ with tab_gorev:
                                     iksir_notu = " + 🧪 2x İksir!"
 
                                 kazanilan_altin = max(5, round(kazanilan_xp * 0.30))
+                                if stat == "STR" and str_lvl > 0:
+                                    kazanilan_altin = round(kazanilan_altin * (1 + str_lvl * 0.15))
 
                                 kullanici_bilgisi["xp"] += kazanilan_xp
                                 kullanici_bilgisi["altin"] = kullanici_bilgisi.get("altin", 0) + kazanilan_altin
                                 kullanici_bilgisi["stats"][stat] += kazanilan_xp
                                 sosyal_veri["haftalik_xp"] += kazanilan_xp
+                                sosyal_veri["sezon_xp"] = sosyal_veri.get("sezon_xp", 0) + kazanilan_xp
                                 sosyal_veri["durtmeler"] = []
 
+                                # Yoldaş XP ekle ve evrim kontrolü yap
+                                yoldas_evrim_mesaji = ""
+                                if isinstance(envanter.get("yoldas"), dict):
+                                    eski_info = yoldas_bilgisi_hesapla(envanter["yoldas"], bugun_iso)
+                                    envanter["yoldas"]["xp"] = envanter["yoldas"].get("xp", 0) + kazanilan_xp
+                                    yeni_info = yoldas_bilgisi_hesapla(envanter["yoldas"], bugun_iso)
+                                    if eski_info and yeni_info and yeni_info["asama_no"] > eski_info["asama_no"]:
+                                        yoldas_evrim_mesaji = (
+                                            f"🌟 **YOLDAŞ EVRİM GEÇİRDİ!** {yeni_info['ikon']} **{yeni_info['ad']}** "
+                                            f"artık **{yeni_info['asama_ad']}** aşamasına ulaştı!"
+                                        )
+
+                                # --- HAFTALIK BOSS HASAR HESAPLAMA ---
                                 parsomen_kullanildi = bool(envanter.get("aktif_kritik"))
                                 kritik_mi = (stat == aktif_boss["zayif_stat"]) or parsomen_kullanildi
                                 if parsomen_kullanildi:
                                     envanter["aktif_kritik"] = False
 
                                 boss_hasar = round(kazanilan_xp * 1.5) if kritik_mi else kazanilan_xp
+                                if str_lvl > 0:
+                                    boss_hasar = round(boss_hasar * (1 + str_lvl * 0.08))
+
                                 boss_verisi["hasar"] = boss_verisi.get("hasar", 0) + boss_hasar
                                 if kritik_mi:
                                     extra = " (⚡ Parşömen!)" if parsomen_kullanildi else ""
@@ -1602,14 +1982,16 @@ with tab_gorev:
                                     boss_yeni_yenildi = True
                                     kullanici_bilgisi["xp"] += aktif_boss["odul_xp"]
                                     sosyal_veri["haftalik_xp"] += aktif_boss["odul_xp"]
+                                    sosyal_veri["sezon_xp"] += aktif_boss["odul_xp"]
                                     kullanici_bilgisi["altin"] += aktif_boss["odul_altin"]
                                     boss_verisi["rozetler"].append(aktif_boss["rozet"])
 
                                 kullanici_bilgisi["foto_hashleri"].insert(0, mevcut_foto_hash)
                                 kullanici_bilgisi["foto_hashleri"] = kullanici_bilgisi["foto_hashleri"][:100]
 
+                                simdi_tr = datetime.now(TR_SAAT)
                                 kullanici_bilgisi["gecmis"].insert(0, {
-                                    "tarih": datetime.now(TR_SAAT).strftime("%d.%m.%Y %H:%M"),
+                                    "tarih": simdi_tr.strftime("%d.%m.%Y %H:%M"),
                                     "gorev": gorev_metni,
                                     "stat": stat,
                                     "xp": kazanilan_xp,
@@ -1617,6 +1999,23 @@ with tab_gorev:
                                 })
                                 kullanici_bilgisi["gecmis"] = kullanici_bilgisi["gecmis"][:500]
 
+                                # --- GÜNLÜK GİZLİ YAN GÖREV KONTROLÜ ---
+                                yan_gorev_mesaji = ""
+                                bugunku_toplam = bugunku_gorev_sayisi(kullanici_bilgisi)
+                                if yan_gorev_kontrol(yan_gorev, stat, zorluk, bugunku_toplam, simdi_tr.hour):
+                                    yan_gorev["tamamlandi"] = True
+                                    kullanici_bilgisi["xp"] += yan_gorev["xp"]
+                                    sosyal_veri["haftalik_xp"] += yan_gorev["xp"]
+                                    sosyal_veri["sezon_xp"] += yan_gorev["xp"]
+                                    kullanici_bilgisi["altin"] += yan_gorev["altin"]
+                                    if isinstance(envanter.get("yoldas"), dict):
+                                        envanter["yoldas"]["xp"] += yan_gorev["xp"]
+                                    yan_gorev_mesaji = (
+                                        f"🎲 **GİZLİ YAN GÖREV TAMAMLANDI!** ({yan_gorev['aciklama']}) — "
+                                        f"**+{yan_gorev['xp']} Bonus XP & +{yan_gorev['altin']} 🪙 Altın!**"
+                                    )
+
+                                # --- GÜNLÜK STAT KOMBOSU KONTROLÜ ---
                                 yeni_stat_set = bugunku_tamamlanan_statlar(kullanici_bilgisi)
                                 kombo_mesajlari = []
 
@@ -1624,6 +2023,7 @@ with tab_gorev:
                                     sosyal_veri["kombo3_tarih"] = bugun_iso
                                     kullanici_bilgisi["xp"] += 40
                                     sosyal_veri["haftalik_xp"] += 40
+                                    sosyal_veri["sezon_xp"] += 40
                                     kullanici_bilgisi["altin"] += 15
                                     kombo_mesajlari.append("🔥 **ÜÇLÜ STAT KOMBOSU!** Bugün 3 farklı statta görev tamamladın: **+40 Bonus XP & +15 🪙 Altın!**")
                                     if aktif_klan_kodu:
@@ -1633,6 +2033,7 @@ with tab_gorev:
                                     sosyal_veri["kombo4_tarih"] = bugun_iso
                                     kullanici_bilgisi["xp"] += 60
                                     sosyal_veri["haftalik_xp"] += 60
+                                    sosyal_veri["sezon_xp"] += 60
                                     kullanici_bilgisi["altin"] += 25
                                     kombo_mesajlari.append("🌈 **KUSURSUZ GÜN (4/4 KOMBO)!** Tüm 4 statı aynı günde geliştirdin: **+60 Bonus XP & +25 🪙 Altın!**")
                                     if aktif_klan_kodu:
@@ -1663,12 +2064,17 @@ with tab_gorev:
                                         )
 
                                 carpan_notu = f" ({guncel_carpan}x Seri)" if guncel_carpan > 1.0 else ""
+                                yetenek_notu = (" + " + " ".join(yetenek_notlari)) if yetenek_notlari else ""
                                 st.success(
                                     f"✅ Görev Onaylandı! | **{zorluk_etiketi}** | **{STAT_ISIMLERI[stat]}** | "
-                                    f"**+{kazanilan_xp} XP**{carpan_notu}{odak_notu}{iksir_notu} | **+{kazanilan_altin} 🪙 Altın**\n\n"
+                                    f"**+{kazanilan_xp} XP**{carpan_notu}{yetenek_notu}{odak_notu}{iksir_notu} | **+{kazanilan_altin} 🪙 Altın**\n\n"
                                     f"{boss_mesaji}\n\n"
                                     f"**Hakem ({secilen_kisilik}):** {aciklama}"
                                 )
+                                if yan_gorev_mesaji:
+                                    st.success(yan_gorev_mesaji)
+                                if yoldas_evrim_mesaji:
+                                    st.success(yoldas_evrim_mesaji)
                                 for km in kombo_mesajlari:
                                     st.success(km)
                                 if boss_yeni_yenildi:
@@ -1688,7 +2094,9 @@ with tab_gorev:
 
 with tab_odak:
     st.subheader("⏱️ Pomodoro Odak Arenası")
-    st.caption("Dikkatini dağıtmadan odak seansını tamamla, ardından fotoğraf kanıtını yükleyip ekstra **Odak Bonusu XP** kazan!")
+    int_ek_yuzde = int_lvl * 5
+    int_notu = f" (🧠 Derin Zihin yeteneğinle her moda ekstra **+%{int_ek_yuzde}** eklenir!)" if int_lvl > 0 else ""
+    st.caption(f"Dikkatini dağıtmadan odak seansını tamamla, ardından fotoğraf kanıtını yükleyip ekstra **Odak Bonusu XP** kazan!{int_notu}")
 
     od_m1, od_m2 = st.columns(2)
     od_m1.metric("🍅 Toplam Odak Süren", f"{sosyal_veri.get('toplam_odak_dk', 0)} dk")
@@ -1725,7 +2133,7 @@ with tab_odak:
                         st.session_state.secili_todo_id = aktif_pomo["todo_id"]
                     sosyal_veri["pomodoro"] = None
                     kullanici_alan_guncelle(aktif_email, {"sosyal_veri": sosyal_veri})
-                    st.success(f"🎉 Harika odaklandın! **+%{round(yeni_bonus * 100)} Odak Bonusu** aktif edildi. Şimdi **📝 Görev & To-Do** sekmesinden kanıtını at!")
+                    st.success(f"🎉 Harika odaklandın! **+%{round(yeni_bonus * 100)} Odak Bonusu** aktif edildi. Şimdi **📝 Görev** sekmesinden kanıtını at!")
                     st.balloons()
                     st.rerun()
         with pc2:
@@ -1735,7 +2143,7 @@ with tab_odak:
                 st.rerun()
     else:
         if aktif_odak_bonus > 0:
-            st.success(f"🔥 Zaten **+%{round(aktif_odak_bonus * 100)} Odak Bonusun** hazır bekliyor! Önce **📝 Görev & To-Do** sekmesinde bir görev kanıtlayıp kullanabilirsin.")
+            st.success(f"🔥 Zaten **+%{round(aktif_odak_bonus * 100)} Odak Bonusun** hazır bekliyor! Önce **📝 Görev** sekmesinde bir görev kanıtlayıp kullanabilirsin.")
 
         p_col1, p_col2 = st.columns(2)
         with p_col1:
@@ -1743,7 +2151,7 @@ with tab_odak:
                 "Odak Süresi & Ödül Seç:",
                 list(POMODORO_MODLARI.keys()),
                 index=1,
-                format_func=lambda k: f"{POMODORO_MODLARI[k]['ad']} ({POMODORO_MODLARI[k]['etiket']})"
+                format_func=lambda k: f"{POMODORO_MODLARI[k]['ad']} (+%{round((POMODORO_MODLARI[k]['bonus'] + int_lvl * 0.05) * 100)} XP)"
             )
         with p_col2:
             acik_todolar = [t for t in kullanici_bilgisi["todos"] if not t["tamamlandi"]]
@@ -1765,6 +2173,7 @@ with tab_odak:
 
         if st.button("🚀 Odak Seansını Başlat", type="primary", use_container_width=True):
             mod = POMODORO_MODLARI[secilen_mod_key]
+            toplam_bonus = round(mod["bonus"] + (int_lvl * 0.05), 2)
             simdi_tr = datetime.now(TR_SAAT)
             bitis_tr = simdi_tr + timedelta(minutes=mod["dk"])
             sosyal_veri["pomodoro"] = {
@@ -1772,8 +2181,8 @@ with tab_odak:
                 "baslangic": simdi_tr.isoformat(),
                 "bitis": bitis_tr.isoformat(),
                 "dk": mod["dk"],
-                "bonus": mod["bonus"],
-                "etiket": mod["etiket"],
+                "bonus": toplam_bonus,
+                "etiket": f"+%{round(toplam_bonus * 100)} XP",
                 "gorev": pomo_gorev_adi,
                 "todo_id": pomo_todo_id
             }
@@ -1890,7 +2299,7 @@ with tab_boss:
 
     st.subheader("👹 Co-op Klan Boss'u (Ekip Savaşı)")
     if not aktif_klan:
-        st.info("Bir klana katıldığında arkadaşlarınla birlikte dev **Klan Boss'una** saldırabilirsin! (🏆 Arena & Klan sekmesine git)")
+        st.info("Bir klana katıldığında arkadaşlarınla birlikte dev **Klan Boss'una** saldırabilirsin! (🏆 Arena sekmesine git)")
     else:
         klan_uyeleri = {e: b for e, b in kullanicilar_ozet.items() if b.get("klan_kodu") == aktif_klan_kodu}
         klan_boss_hp = max(len(klan_uyeleri), 1) * 400
@@ -1910,9 +2319,121 @@ with tab_boss:
         if klan_kalan_hp == 0:
             st.success(f"🔥 TEBRİKLER! **{aktif_klan['ad']}** klanı bu haftaki Dev Klan Boss'unu ekipçe indirdi!")
 
+with tab_gelisim:
+    # --- 1. EVRİMLEŞEN RPG YOLDAŞI ---
+    st.subheader("🐾 Evrimleşen RPG Yoldaşın")
+    if yoldas_info is None:
+        st.info("Henüz bir RPG yoldaşın yok! Ücretsiz başlangıç yumurtanı seç; yaptığın her görevle büyüyüp 4 aşamada evrimleşsin.")
+        y_ad_giris = st.text_input("Yoldaşına bir isim ver:", placeholder="Örn: Kül, Gölge, Athena...", key="yoldas_isim_giris").strip()
+        yc1, yc2, yc3 = st.columns(3)
+        for idx, (t_key, t_obj) in enumerate(YOLDAS_TURLERI.items()):
+            with [yc1, yc2, yc3][idx]:
+                st.markdown(f"### {t_obj['evrimler'][2][1]} {t_obj['ad']}")
+                st.caption(t_obj["aciklama"])
+                if st.button(f"🥚 Yumurtayı Seç (Ücretsiz)", key=f"sec_yoldas_{t_key}", use_container_width=True):
+                    envanter["yoldas"] = {
+                        "tur": t_key,
+                        "ad": y_ad_giris if y_ad_giris else t_obj["ad"].split(" ", 1)[-1],
+                        "xp": 0
+                    }
+                    kullanici_alan_guncelle(aktif_email, {"envanter": envanter})
+                    st.success("Yeni yoldaşın yumurtadan çıkmaya hazır!")
+                    st.rerun()
+    else:
+        ym1, ym2, ym3 = st.columns([1.4, 2, 2])
+        ym1.markdown(f"<div style='font-size: 56px; text-align: center;'>{yoldas_info['ikon']}</div>", unsafe_allow_html=True)
+        ym2.metric(f"{yoldas_info['ad']} ({yoldas_info['tur_ad']})", yoldas_info["asama_ad"], f"Aşama {yoldas_info['asama_no']}/4")
+        ym3.metric("✨ Yoldaş XP", f"{yoldas_info['xp']} XP", yoldas_info["ruh_hali"])
+
+        if yoldas_info["sonraki_esik"]:
+            aralik = yoldas_info["sonraki_esik"] - yoldas_info["mevcut_esik"]
+            ilerleme = yoldas_info["xp"] - yoldas_info["mevcut_esik"]
+            st.progress(
+                min(max(ilerleme / max(aralik, 1), 0.0), 1.0),
+                text=f"Sonraki Evrime: {yoldas_info['xp']} / {yoldas_info['sonraki_esik']} XP ({yoldas_info['sonraki_esik'] - yoldas_info['xp']} XP kaldı)"
+            )
+        else:
+            st.success("🌟 Yoldaşın **Efsanevi (Maksimum)** evrime ulaştı!")
+
+    st.divider()
+
+    # --- 2. YETENEK AĞACI (SKILL TREE) ---
+    st.subheader(f"🌳 Yetenek Ağacı — Kullanılabilir Puan: `{kalan_sp} SP`")
+    st.caption(f"Level 1'de 1 SP hediye + her 2 seviyede +1 SP kazanırsın. (Toplam SP: {toplam_sp} • Harcanan: {harcanan_sp})")
+
+    sk_cols = st.columns(4)
+    for idx, (s_key, s_obj) in enumerate(YETENEK_AGACI.items()):
+        mevcut_seviye = int(yetenekler.get(s_key, 0))
+        with sk_cols[idx]:
+            st.markdown(f"**{s_obj['ad']}**")
+            st.markdown(f"Seviye: **`{mevcut_seviye} / 3`**")
+            st.caption(s_obj["aciklama"])
+            if mevcut_seviye >= 3:
+                st.button("MAKS ✅", key=f"sk_max_{s_key}", disabled=True, use_container_width=True)
+            else:
+                if st.button("⬆️ Yükselt (1 SP)", key=f"sk_up_{s_key}", disabled=(kalan_sp <= 0), use_container_width=True):
+                    yetenekler[s_key] = mevcut_seviye + 1
+                    kullanici_alan_guncelle(aktif_email, {"sosyal_veri": sosyal_veri})
+                    st.rerun()
+
+    if harcanan_sp > 0:
+        if st.button("🔄 Yetenekleri Sıfırla (30 🪙 Altın)"):
+            if mevcut_altin >= 30:
+                kullanici_bilgisi["altin"] -= 30
+                sosyal_veri["yetenekler"] = {"STR": 0, "INT": 0, "VIT": 0, "DIS": 0}
+                kullanici_alan_guncelle(aktif_email, {"altin": kullanici_bilgisi["altin"], "sosyal_veri": sosyal_veri})
+                st.success("Tüm Yetenek Puanların iade edildi!")
+                st.rerun()
+            else:
+                st.error("Sıfırlamak için 30 Altın gerekli.")
+
+    st.divider()
+
+    # --- 3. AYLIK SEZON BİLETİ (BATTLE PASS) ---
+    sezon_xp = int(sosyal_veri.get("sezon_xp", 0))
+    alinan_kademeler = sosyal_veri.get("sezon_alinan", [])
+    st.subheader(f"🎟️ {sezon_ay_etiketi()} Sezon Bileti (Ücretsiz)")
+    st.caption(f"Bu ay boyunca topladığın tüm XP'ler biletini ilerletir. Mevcut Aylık XP: **{sezon_xp} / 3300 XP**")
+    st.progress(min(sezon_xp / 3300, 1.0), text=f"Sezon İlerlemesi: {sezon_xp} / 3300 XP (%{round(min(sezon_xp / 3300, 1.0) * 100)})")
+
+    for k in SEZON_KADEMELERI:
+        k_no = k["kademe"]
+        acik_mi = sezon_xp >= k["xp"]
+        alindi_mi = k_no in alinan_kademeler
+
+        bc1, bc2, bc3 = st.columns([1.4, 3.6, 1.6])
+        bc1.markdown(f"**Kademe {k_no}** (`{k['xp']} XP`)")
+        bc2.markdown(f"🎁 {k['etiket']}")
+        with bc3:
+            if alindi_mi:
+                st.markdown("✅ Alındı")
+            elif acik_mi:
+                if st.button("🎁 Ödülü Al", key=f"bp_al_{k_no}", type="primary", use_container_width=True):
+                    if k["tip"] == "altin":
+                        kullanici_bilgisi["altin"] += k["miktar"]
+                    elif k["tip"] == "esya":
+                        envanter[k["anahtar"]] = envanter.get(k["anahtar"], 0) + k["miktar"]
+                    elif k["tip"] == "efsane":
+                        kullanici_bilgisi["altin"] += k["miktar"]
+                        rozet_adi = f"🏆 {sezon_ay_etiketi()} Efsanesi"
+                        if rozet_adi not in boss_verisi["rozetler"]:
+                            boss_verisi["rozetler"].append(rozet_adi)
+                    alinan_kademeler.append(k_no)
+                    sosyal_veri["sezon_alinan"] = alinan_kademeler
+                    kullanici_alan_guncelle(aktif_email, {
+                        "altin": kullanici_bilgisi["altin"],
+                        "envanter": envanter,
+                        "sosyal_veri": sosyal_veri,
+                        "boss_verisi": boss_verisi
+                    })
+                    st.balloons()
+                    st.rerun()
+            else:
+                st.caption(f"🔒 {k['xp'] - sezon_xp} XP")
+
 with tab_dukkan:
     st.subheader(f"🛒 RPG Eşya Dükkanı — Bakiye: 🪙 {mevcut_altin} Altın")
-    st.caption("Her onaylanan görevden XP'nin %30'u kadar Altın, Günlük Stat Kombosundan +15/+25 Altın, Boss'tan +100 Altın kazanırsın.")
+    st.caption("Her onaylanan görevden XP'nin %30'u kadar Altın, Gizli Yan Görev'den +15/+25 Altın, Sezon Bileti ve Boss'tan büyük Altın ödülleri kazanırsın.")
 
     e1, e2, e3 = st.columns(3)
     e1.metric("❄️ Seri Dondurucu", f"{envanter['seri_dondurucu']} adet", "Otomatik aktifleşir")
@@ -1993,7 +2514,7 @@ with tab_profil:
         for r in rozetler:
             rozet_sayim[r] = rozet_sayim.get(r, 0) + 1
         rozet_metni = " • ".join([f"**{r}** (x{adet})" if adet > 1 else f"**{r}**" for r, adet in rozet_sayim.items()])
-        st.info(f"🏅 **Boss Rozetlerin:** {rozet_metni}")
+        st.info(f"🏅 **Rozet Koleksiyonun:** {rozet_metni}")
 
     kategoriler = ["STR (Güç)", "INT (Zeka)", "VIT (Sağlık)", "DIS (Disiplin)", "STR (Güç)"]
     degerler = [stats["STR"], stats["INT"], stats["VIT"], stats["DIS"], stats["STR"]]
@@ -2019,9 +2540,23 @@ with tab_profil:
         plot_bgcolor="rgba(0,0,0,0)",
         showlegend=False,
         margin=dict(l=40, r=40, t=30, b=30),
-        height=360
+        height=350
     )
     st.plotly_chart(fig, use_container_width=True)
+
+    # --- KİŞİSEL VERİMLİLİK ANALİTİĞİ (PRIME TIME & HAFTALIK TREND) ---
+    gecmis = kullanici_bilgisi.get("gecmis", [])
+    st.divider()
+    st.subheader("📈 Kişisel Verimlilik Analitiği")
+    an_col1, an_col2 = st.columns(2)
+    with an_col1:
+        prime_fig, kronotip = prime_time_analizi(gecmis)
+        st.markdown(f"**🕒 Günün En Verimli Saatleri** — *{kronotip}*")
+        st.plotly_chart(prime_fig, use_container_width=True)
+    with an_col2:
+        trend_fig = haftalik_trend_grafigi(gecmis, bugun_tarih)
+        st.markdown("**📊 Son 6 Haftalık XP İvmesi**")
+        st.plotly_chart(trend_fig, use_container_width=True)
 
     # --- PAYLAŞILABİLİR PNG RPG PROFİL KARTI ---
     with st.expander("🎨 Paylaşılabilir RPG Profil Kartım (PNG İndir)", expanded=False):
@@ -2046,16 +2581,14 @@ with tab_profil:
         )
 
     st.caption(
-        "🔥 **Seri Çarpanları:** 3 Gün = `1.1x` • 7 Gün = `1.2x` • 14 Gün = `1.35x` • 30 Gün = `1.5x` XP  \n"
-        "📉 **Azalan Kolay XP:** Gün içi kolay görevler sırasıyla `20 → 15 → 10 → 5 → 2 XP` verir.  \n"
+        "🔥 **Seri Çarpanları:** 3 Gün = `1.1x` • 7 Gün = `1.2x` • 14 Gün = `1.35x` • 30 Gün = `1.5x` XP *(⏳ Zincir Ustası ile daha erken açılır)*  \n"
         "👑 **Gizli Unvan İpucu:** Tüm 4 statı dengede tutup toplam 200+ XP'ye ulaşırsan **Gölge Hükümdar** unvanı açılır."
     )
 
     st.divider()
     st.subheader("📜 Son Onaylanan Görevlerin")
-    gecmis = kullanici_bilgisi.get("gecmis", [])
     if not gecmis:
-        st.info("Henüz onaylanan görevin yok. İlk görevini tamamla, stat grafiğin canlansın!")
+        st.info("Henüz onaylanan görevin yok. İlk görevini tamamla, analitik grafiklerin canlansın!")
     else:
         st.dataframe(
             [
